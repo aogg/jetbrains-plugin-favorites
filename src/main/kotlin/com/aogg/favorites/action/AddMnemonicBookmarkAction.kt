@@ -10,11 +10,13 @@ import com.aogg.favorites.ui.MnemonicSelectorDialog
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
+import java.awt.Component
 import java.util.*
 
 /**
@@ -53,24 +55,28 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
     private fun handleAction(e: AnActionEvent, fixedScope: FavoriteScope?) {
         val project = e.project ?: return
 
+        // 弹窗锚点：触发动作的窗口/组件（1.8.3 修复多显示器多项目窗口并开时弹窗跑到另一屏幕：
+        // 不能按「全局焦点窗口」定位，必须跟随触发 action 的窗口）
+        val anchor = e.getData(PlatformDataKeys.CONTEXT_COMPONENT)
+
         // 尝试从编辑器获取位置
         val editor = e.getData(CommonDataKeys.EDITOR)
         if (editor != null) {
-            handleEditorContext(project, editor, fixedScope)
+            handleEditorContext(project, editor, fixedScope, anchor)
             return
         }
 
         // 尝试从项目窗口获取文件/文件夹
         val virtualFiles = e.getData(CommonDataKeys.VIRTUAL_FILE_ARRAY)
         if (virtualFiles != null && virtualFiles.isNotEmpty()) {
-            handleProjectContext(project, virtualFiles, fixedScope)
+            handleProjectContext(project, virtualFiles, fixedScope, anchor)
             return
         }
 
         // 尝试从标签页右键菜单获取文件（EditorTabPopupMenu）
         val virtualFile = e.getData(CommonDataKeys.VIRTUAL_FILE)
         if (virtualFile != null) {
-            handleFileContext(project, virtualFile, editor, fixedScope)
+            handleFileContext(project, virtualFile, editor, fixedScope, anchor)
             return
         }
 
@@ -78,7 +84,7 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
         val fileEditorManager = FileEditorManager.getInstance(project)
         val selectedFiles = fileEditorManager.selectedFiles
         if (selectedFiles.isNotEmpty()) {
-            handleFileContext(project, selectedFiles[0], editor, fixedScope)
+            handleFileContext(project, selectedFiles[0], editor, fixedScope, anchor)
             return
         }
 
@@ -92,7 +98,7 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
     /**
      * 处理编辑器上下文（代码行收藏）
      */
-    private fun handleEditorContext(project: Project, editor: Editor, fixedScope: FavoriteScope?) {
+    private fun handleEditorContext(project: Project, editor: Editor, fixedScope: FavoriteScope?, anchor: Component? = null) {
         val document = editor.document
         val currentOffset = editor.caretModel.offset
         val lineNumber = document.getLineNumber(currentOffset)
@@ -103,13 +109,13 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
         // 行收藏位置（type 显式覆盖为 LINE）
         val location = AddActionSupport.locationOf(project, virtualFile, lineNumber)
             .copy(type = BookmarkType.LINE)
-        processLocation(project, location, fixedScope)
+        processLocation(project, location, fixedScope, anchor)
     }
 
     /**
      * 处理项目窗口上下文（文件/文件夹收藏）
      */
-    private fun handleProjectContext(project: Project, virtualFiles: Array<VirtualFile>, fixedScope: FavoriteScope?) {
+    private fun handleProjectContext(project: Project, virtualFiles: Array<VirtualFile>, fixedScope: FavoriteScope?, anchor: Component? = null) {
         // 助记符收藏每个标识符只能使用一次，所以只处理第一个文件/文件夹
         // 如果选择了多个，提示用户
         if (virtualFiles.size > 1) {
@@ -120,19 +126,19 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
             )
         }
 
-        processLocation(project, AddActionSupport.locationOf(project, virtualFiles[0], -1), fixedScope)
+        processLocation(project, AddActionSupport.locationOf(project, virtualFiles[0], -1), fixedScope, anchor)
     }
 
     /**
      * 处理文件上下文（标签页收藏）
      */
-    private fun handleFileContext(project: Project, virtualFile: VirtualFile, editor: Editor?, fixedScope: FavoriteScope?) {
+    private fun handleFileContext(project: Project, virtualFile: VirtualFile, editor: Editor?, fixedScope: FavoriteScope?, anchor: Component? = null) {
         if (editor != null) {
             // 如果有编辑器，收藏当前行
-            handleEditorContext(project, editor, fixedScope)
+            handleEditorContext(project, editor, fixedScope, anchor)
         } else {
             // 否则收藏文件
-            processLocation(project, AddActionSupport.locationOf(project, virtualFile, -1), fixedScope)
+            processLocation(project, AddActionSupport.locationOf(project, virtualFile, -1), fixedScope, anchor)
         }
     }
 
@@ -144,7 +150,8 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
     private fun processLocation(
         project: Project,
         location: AddActionSupport.PendingLocation,
-        fixedScope: FavoriteScope? = null
+        fixedScope: FavoriteScope? = null,
+        anchor: Component? = null
     ) {
         // ////////////////  准备数据：该位置已有助记符收藏（两作用域，用于预填）  start  ///
         val existingAtPosition = AddActionSupport.findExisting(project, location) { it.isMnemonic() }
@@ -158,7 +165,7 @@ class AddMnemonicBookmarkAction : AnAction("添加助记收藏", "添加助记�
             openMnemonicDialogAndAdd(project, fixedScope, targetGroup, location, prefillMnemonic, existingAtPosition)
         } else {
             // 弹窗路径（编辑器/行号区/项目视图/标签页右键、工具窗口入口）：分组树一次选定「作用域+分组」
-            com.aogg.favorites.ui.ScopeGroupChooserPopup.chooseScopeAndGroup(project) { scope, group ->
+            com.aogg.favorites.ui.ScopeGroupChooserPopup.chooseScopeAndGroup(project, anchor = anchor) { scope, group ->
                 openMnemonicDialogAndAdd(project, scope, group, location, prefillMnemonic, existingAtPosition)
             }
         }

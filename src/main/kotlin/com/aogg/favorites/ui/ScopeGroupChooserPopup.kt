@@ -29,6 +29,7 @@ import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.JBUI
+import java.awt.Component
 import java.awt.event.ActionEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -134,11 +135,18 @@ object ScopeGroupChooserPopup {
      * 弹出「作用域+分组」树选择，用户确认后回调 [onChosen]（取消弹窗不回调）
      *
      * @param project 当前项目（解析各作用域管理器的分组树）
+     * @param anchor 触发动作的锚点组件（来自 AnActionEvent 的 PlatformDataKeys.CONTEXT_COMPONENT）。
+     *   多显示器多 IDE 项目窗口并开时全局焦点窗口可能不是触发动作的窗口，弹窗必须锚定触发组件
+     *   而不是「当前焦点窗口」；为空或不可见时回退旧行为（焦点窗口居中）
      * @param onChosen 确认回调，参数为 (作用域, 目标分组名)，在 EDT 执行（弹窗已关闭后触发）
      */
-    fun chooseScopeAndGroup(project: Project, onChosen: (scope: FavoriteScope, groupName: String) -> Unit) {
+    fun chooseScopeAndGroup(
+        project: Project,
+        anchor: Component? = null,
+        onChosen: (scope: FavoriteScope, groupName: String) -> Unit
+    ) {
         // 构建控制器（持有弹窗与树，右键分组管理需要在原地重建树，不能一次性搭完就丢引用）
-        ScopeGroupChooserController(project, onChosen).show()
+        ScopeGroupChooserController(project = project, onChosen = onChosen, anchor = anchor).show()
     }
 
     /**
@@ -247,7 +255,8 @@ object ScopeGroupChooserPopup {
      */
     private class ScopeGroupChooserController(
         private val project: Project,
-        private val onChosen: (scope: FavoriteScope, groupName: String) -> Unit
+        private val onChosen: (scope: FavoriteScope, groupName: String) -> Unit,
+        private val anchor: Component? = null
     ) {
 
         /** 弹窗（操作完成后需要保持打开，原地重建树） */
@@ -308,7 +317,17 @@ object ScopeGroupChooserPopup {
             // ////////////////  核心逻辑  end  /////////////////////////////////////////////
 
             // ////////////////  显示并滚动默认选中行到位  start  ///////////////////////////
-            popup.showInFocusCenter()
+            // 锚定触发动作的窗口/组件（1.8.3 修复弹窗跑到另一屏幕的另一个 IDE 窗口）：
+            // showInFocusCenter 按「全局焦点窗口」居中——多显示器多项目窗口并开时，右键菜单本身
+            // 不激活所属窗口、全局焦点可能停留在另一个项目窗口（另一屏幕），弹窗就会在错误窗口居中；
+            // 改为锚定调用方传入的触发组件（AnActionEvent 的 CONTEXT_COMPONENT：项目视图树/
+            // 导航栏/标签页/编辑器），弹窗跟随触发窗口所在的屏幕显示
+            if (anchor != null && anchor.isShowing) {
+                popup.showInCenterOf(anchor)
+            } else {
+                // 兜底：拿不到触发组件或组件不可见时维持旧行为
+                popup.showInFocusCenter()
+            }
             SwingUtilities.invokeLater { tree.selectionPath?.let { tree.scrollPathToVisible(it) } }
             // ////////////////  显示  end  /////////////////////////////////////////////////
         }

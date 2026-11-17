@@ -4,6 +4,7 @@ import com.aogg.favorites.helper.FavoritesActionTexts
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.vfs.VirtualFile
 
 /**
@@ -30,7 +31,14 @@ class AddFileFolderFavoriteAction : AnAction("收藏", DESCRIPTION, null) {
         // ////////////////  准备数据  end  /////////////////////////////////////////////
 
         // ////////////////  核心逻辑：复用匿名收藏的文件/文件夹流程（弹分组树/切换移除）  start  /
-        AddAnonymousBookmarkAction().handleProjectContext(project, files, fixedScope = null)
+        // 锚点跟随触发 action 的窗口/组件（1.8.3：多显示器多项目窗口并开时，右键菜单不激活所属
+        // 窗口、全局焦点可能落在另一个 IDE 窗口，弹窗必须锚定触发组件而不是焦点窗口）
+        AddAnonymousBookmarkAction().handleProjectContext(
+            project,
+            files,
+            fixedScope = null,
+            anchor = e.getData(PlatformDataKeys.CONTEXT_COMPONENT)
+        )
         // ////////////////  核心逻辑  end  /////////////////////////////////////////////
     }
 

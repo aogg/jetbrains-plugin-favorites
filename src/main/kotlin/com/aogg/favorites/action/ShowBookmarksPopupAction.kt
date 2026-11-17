@@ -5,6 +5,7 @@ import com.aogg.favorites.ui.BookmarkPopup
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.project.Project
 
 /**
@@ -17,8 +18,8 @@ class ShowBookmarksPopupAction : AnAction("显示收藏列表", "显示收藏快
         val project = e.project ?: return
         val editor = e.getData(CommonDataKeys.EDITOR)
         
-        // 显示弹出窗口
-        val popup = BookmarkPopup(project, editor)
+        // 显示弹出窗口（1.8.3 锚定修复：多显示器下弹窗跟随触发窗口，而非全局焦点窗口）
+        val popup = BookmarkPopup(project, editor, e.getData(PlatformDataKeys.CONTEXT_COMPONENT))
         popup.show()
     }
 

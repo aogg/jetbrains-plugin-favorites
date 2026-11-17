@@ -9,6 +9,7 @@ import com.aogg.favorites.model.FavoritesScopeResolver
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -16,6 +17,7 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
+import java.awt.Component
 import java.util.*
 
 /**
@@ -54,24 +56,28 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
     private fun handleAction(e: AnActionEvent, fixedScope: FavoriteScope?) {
         val project = e.project ?: return
 
+        // 弹窗锚点：触发动作的窗口/组件（1.8.3 修复多显示器多项目窗口并开时弹窗跑到另一屏幕：
+        // 不能按「全局焦点窗口」定位，必须跟随触发 action 的窗口）
+        val anchor = e.getData(PlatformDataKeys.CONTEXT_COMPONENT)
+
         // 尝试从编辑器获取位置
         val editor = e.getData(CommonDataKeys.EDITOR)
         if (editor != null) {
-            handleEditorContext(project, editor, fixedScope)
+            handleEditorContext(project, editor, fixedScope, anchor)
             return
         }
 
         // 尝试从项目窗口获取文件/文件夹
         val virtualFiles = e.getData(CommonDataKeys.VIRTUAL_FILE_ARRAY)
         if (virtualFiles != null && virtualFiles.isNotEmpty()) {
-            handleProjectContext(project, virtualFiles, fixedScope)
+            handleProjectContext(project, virtualFiles, fixedScope, anchor)
             return
         }
 
         // 尝试从标签页右键菜单获取文件（EditorTabPopupMenu）
         val virtualFile = e.getData(CommonDataKeys.VIRTUAL_FILE)
         if (virtualFile != null) {
-            handleFileContext(project, virtualFile, editor, fixedScope)
+            handleFileContext(project, virtualFile, editor, fixedScope, anchor)
             return
         }
 
@@ -79,7 +85,7 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
         val fileEditorManager = FileEditorManager.getInstance(project)
         val selectedFiles = fileEditorManager.selectedFiles
         if (selectedFiles.isNotEmpty()) {
-            handleFileContext(project, selectedFiles[0], editor, fixedScope)
+            handleFileContext(project, selectedFiles[0], editor, fixedScope, anchor)
             return
         }
 
@@ -93,7 +99,7 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
     /**
      * 处理编辑器上下文（代码行收藏）
      */
-    private fun handleEditorContext(project: Project, editor: Editor, fixedScope: FavoriteScope?) {
+    private fun handleEditorContext(project: Project, editor: Editor, fixedScope: FavoriteScope?, anchor: Component? = null) {
         val document = editor.document
         val currentOffset = editor.caretModel.offset
         val lineNumber = document.getLineNumber(currentOffset)
@@ -103,7 +109,7 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
 
         // 构造行收藏目标位置（项目外文件 relativePath 为 null，只能加入全局收藏）
         val location = AddActionSupport.locationOf(project, virtualFile, lineNumber)
-        processLocations(project, listOf(location.copy(type = BookmarkType.LINE)), lineMode = true, fixedScope = fixedScope)
+        processLocations(project, listOf(location.copy(type = BookmarkType.LINE)), lineMode = true, fixedScope = fixedScope, anchor = anchor)
     }
 
     /**
@@ -112,21 +118,21 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
      * internal：供 [AddFileFolderFavoriteAction]（收藏文件夹/收藏文件直捷动作）复用同一流程，
      * 保证「收藏」与「添加匿名收藏」的文件上下文行为完全一致；本类既有入口行为不变。
      */
-    internal fun handleProjectContext(project: Project, virtualFiles: Array<VirtualFile>, fixedScope: FavoriteScope?) {
+    internal fun handleProjectContext(project: Project, virtualFiles: Array<VirtualFile>, fixedScope: FavoriteScope?, anchor: Component? = null) {
         val locations = virtualFiles.map { AddActionSupport.locationOf(project, it, -1) }
-        processLocations(project, locations, lineMode = false, fixedScope = fixedScope)
+        processLocations(project, locations, lineMode = false, fixedScope = fixedScope, anchor = anchor)
     }
 
     /**
      * 处理文件上下文（标签页收藏）
      */
-    private fun handleFileContext(project: Project, virtualFile: VirtualFile, editor: Editor?, fixedScope: FavoriteScope?) {
+    private fun handleFileContext(project: Project, virtualFile: VirtualFile, editor: Editor?, fixedScope: FavoriteScope?, anchor: Component? = null) {
         if (editor != null) {
             // 如果有编辑器，收藏当前行
-            handleEditorContext(project, editor, fixedScope)
+            handleEditorContext(project, editor, fixedScope, anchor)
         } else {
             // 否则收藏文件
-            processLocations(project, listOf(AddActionSupport.locationOf(project, virtualFile, -1)), lineMode = false, fixedScope = fixedScope)
+            processLocations(project, listOf(AddActionSupport.locationOf(project, virtualFile, -1)), lineMode = false, fixedScope = fixedScope, anchor = anchor)
         }
     }
 
@@ -140,7 +146,8 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
         project: Project,
         locations: List<AddActionSupport.PendingLocation>,
         lineMode: Boolean,
-        fixedScope: FavoriteScope? = null
+        fixedScope: FavoriteScope? = null,
+        anchor: Component? = null
     ) {
         // ////////////////  校验参数  start  //////////////////////////////////////////
         if (locations.isEmpty()) return
@@ -176,7 +183,7 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
             return
         }
         // 弹窗路径（编辑器/行号区/项目视图/标签页/导航栏右键、收藏直捷动作、工具窗口入口）：一次选择，全部加入同一「作用域+分组」
-        com.aogg.favorites.ui.ScopeGroupChooserPopup.chooseScopeAndGroup(project) { scope, group ->
+        com.aogg.favorites.ui.ScopeGroupChooserPopup.chooseScopeAndGroup(project, anchor = anchor) { scope, group ->
             performAdd(project, scope, group, candidates, toRemove, lineMode)
         }
         // ////////////////  核心逻辑  end  ////////////////////////////////////////////

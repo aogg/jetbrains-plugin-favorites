@@ -35,7 +35,9 @@ import javax.swing.ListSelectionModel
  */
 class BookmarkPopup(
     private val project: Project,
-    private val editor: Editor? = null
+    private val editor: Editor? = null,
+    /** 触发动作的锚点组件（AnActionEvent 的 CONTEXT_COMPONENT）：多显示器下弹窗跟随触发窗口而非全局焦点窗口 */
+    private val anchor: Component? = null
 ) {
     /**
      * 弹窗列表条目：分组标题（作用域/列表）或收藏项
@@ -121,9 +123,12 @@ class BookmarkPopup(
             .createPopup()
         // ////////////////  核心逻辑  end  ////////////////////////////////////////////
 
-        // 显示弹出窗口
+        // 显示弹出窗口（1.8.3 锚定修复：showCenteredInCurrentWindow 优先按「全局焦点窗口」居中，
+        // 多显示器多项目窗口并开时会落到另一屏幕的另一个 IDE 窗口；有触发组件时优先锚定触发组件）
         if (editor != null) {
             popup.showInBestPositionFor(editor)
+        } else if (anchor != null && anchor.isShowing) {
+            popup.showInCenterOf(anchor)
         } else {
             val selectedEditor = FileEditorManager.getInstance(project).selectedTextEditor
             if (selectedEditor != null) {
