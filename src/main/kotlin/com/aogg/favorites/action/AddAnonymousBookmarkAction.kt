@@ -24,16 +24,19 @@ import java.util.*
  * 添加匿名收藏动作
  * 支持编辑器、项目窗口、标签页上下文
  *
- * 1.2.0 双作用域语义：
- * - 若目标位置在任一作用域已存在收藏 → 维持原有切换语义：直接移除并通知（不弹选择）；
- * - 否则弹出选择（1.5.x 升级为 [com.aogg.favorites.ui.ScopeGroupChooserPopup] 分组树：
- *   默认高亮上次使用的「作用域+分组」，选择后记住），加入 GLOBAL/SHARED 时写入绝对路径；
- *   项目外位置只能加入 GLOBAL/SHARED；
+ * 1.2.0 双作用域语义（1.8.4 重订）：
+ * - 1.8.4 起「按 (作用域,分组) 切换 + 允许重复加入多个列表」：
+ *   目标分组已包含该位置→只从该分组移除；未包含→加入该分组；
+ *   其它分组/作用域的既有收藏一律保留（同一内容可同时存在于多个收藏列表）；
+ *   弹窗路径一律弹选择（不再有「全部已存在→不弹窗直接移除」捷径）；
+ * - 弹出选择（1.5.x 起 [com.aogg.favorites.ui.ScopeGroupChooserPopup] 分组树：
+ *   默认高亮上次使用的「作用域+分组」，选择后记住；1.8.4 起树上以 ✓ 标识已收藏分组），
+ *   加入 GLOBAL/SHARED 时写入绝对路径；项目外位置只能加入 GLOBAL/SHARED；
  * - 项目视图多选批量：只弹一次选择，全部加入同一「作用域+分组」。
  *
  * 1.4.x 原生书签快捷键接管：实现 [ScopedAddAction]，
  * **键盘快捷键入口**（如原生 ToggleBookmark 的 F11 键位）与 **Ctrl+点击行号区手势**不弹作用域选择，
- * 直接按指定作用域执行；1.5.x 起目标分组取「该作用域上次使用的分组」，
+ * 直接按指定作用域的目标分组切换；1.5.x 起目标分组取「该作用域上次使用的分组」，
  * 无记忆/记忆已删除则回退默认「收藏」；**菜单/工具栏/右键菜单/查找操作等**原入口行为不变
  * （1.7.2 起弹「作用域+分组」选择，见 [com.aogg.favorites.nativebookmarks.isKeyboardShortcutInvocation]）。
  */
@@ -137,10 +140,16 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
     }
 
     /**
-     * 统一处理目标位置集合：先按切换语义拆分"已存在→移除"与"待新增"，再决定是否弹作用域选择
+     * 统一处理目标位置集合（1.8.4「按 (作用域,分组) 切换 + 允许重复加入多个列表」新语义）：
+     * - 弹窗路径：一律弹 [com.aogg.favorites.ui.ScopeGroupChooserPopup]
+     *   （删除旧版「全部已存在→不弹窗直接移除」捷径；弹窗树上标识已收藏分组）；
+     *   确认 (scope, group) 后逐位置在目标分组上切换：目标分组已包含→只从该分组移除；
+     *   未包含→加入该分组；其它分组/作用域的既有收藏一律不动（保留，形成同内容多列表重复）；
+     * - 固定作用域路径（快捷键/gutter 手势，[ScopedAddAction.performWithFixedScope]）：
+     *   目标分组=该作用域上次使用的分组，同样只在目标分组上切换，其它分组不动。
      *
      * @param lineMode true=编辑器行上下文（切换检测不限匿名/助记符）；false=文件/文件夹上下文（仅检测匿名收藏）
-     * @param fixedScope 非空时直接按该作用域写入（不弹选择）；null 时弹作用域二选一并记住选择
+     * @param fixedScope 非空时直接按该作用域的目标分组切换（不弹选择）；null 时弹分组树选择并记住选择
      */
     private fun processLocations(
         project: Project,
@@ -151,7 +160,7 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
     ) {
         // ////////////////  校验参数  start  //////////////////////////////////////////
         if (locations.isEmpty()) return
-        // 历史行为：行上下文移除该行全部收藏；文件/文件夹上下文仅切换匿名收藏
+        // 历史行为：行上下文切换检测该行全部类型收藏；文件/文件夹上下文仅检测匿名收藏
         val extra: (Bookmark) -> Boolean = if (lineMode) {
             { _: Bookmark -> true }
         } else {
@@ -159,58 +168,81 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
         }
         // ////////////////  校验参数  end  ////////////////////////////////////////////
 
-        // ////////////////  准备数据：拆分 已存在(切换移除) / 待新增  start  //////////////
-        val toRemove = locations.flatMap { AddActionSupport.findExisting(project, it, extra) }
-        val candidates = locations.filter { AddActionSupport.findExisting(project, it, extra).isEmpty() }
+        // ////////////////  准备数据：各位置的既有收藏（弹窗标识已收藏分组用）  start  //////
+        // 多位置批量：任意一个位置命中的 (作用域,分组) 都标识（与弹窗「任一位置命中即标」口径一致）
+        val existingGroups = locations
+            .flatMap { AddActionSupport.findExisting(project, it, extra) }
+            .map { it.scope to it.bookmark.listName }
+            .toSet()
         // ////////////////  准备数据  end  ////////////////////////////////////////////
 
-        // ////////////////  核心逻辑：全部已存在 → 直接切换移除（不弹选择）  start  ////////
-        if (candidates.isEmpty()) {
-            toRemove.forEach { removeBookmark(project, it) }
-            if (toRemove.isNotEmpty()) {
-                Messages.showInfoMessage(project, removalMessage(lineMode), "移除收藏")
-                BookmarkRefreshHelper.refreshAfterChange(project)
-            }
+        // ////////////////  核心逻辑：固定作用域 → 读记忆取目标分组直接切换  start  /////////
+        if (fixedScope != null) {
+            // 不弹窗路径（原生快捷键接管/gutter 手势）：目标分组 = 该作用域上次使用的分组，无记忆则默认「收藏」
+            val targetGroup = AddActionSupport.resolveTargetGroup(project, fixedScope)
+            performToggleAtTarget(project, fixedScope, targetGroup, locations, extra, lineMode)
             return
         }
         // ////////////////  核心逻辑  end  ////////////////////////////////////////////
 
-        // ////////////////  核心逻辑：固定作用域 → 读记忆直接写入；否则弹分组树选择  start  ///
-        if (fixedScope != null) {
-            // 不弹窗路径（原生快捷键接管）：目标分组 = 该作用域上次使用的分组，无记忆则默认「收藏」
-            val targetGroup = AddActionSupport.resolveTargetGroup(project, fixedScope)
-            performAdd(project, fixedScope, targetGroup, candidates, toRemove, lineMode)
-            return
-        }
-        // 弹窗路径（编辑器/行号区/项目视图/标签页/导航栏右键、收藏直捷动作、工具窗口入口）：一次选择，全部加入同一「作用域+分组」
-        com.aogg.favorites.ui.ScopeGroupChooserPopup.chooseScopeAndGroup(project, anchor = anchor) { scope, group ->
-            performAdd(project, scope, group, candidates, toRemove, lineMode)
+        // ////////////////  核心逻辑：弹窗路径一律弹分组树（1.8.4 起不再有"全部已存在直接移除"捷径）  start
+        // 弹窗内已收藏分组带 ✓ 标识；确认 (作用域,分组) 后在目标分组上切换
+        com.aogg.favorites.ui.ScopeGroupChooserPopup.chooseScopeAndGroup(
+            project,
+            anchor = anchor,
+            existingGroups = existingGroups
+        ) { scope, group ->
+            performToggleAtTarget(project, scope, group, locations, extra, lineMode)
         }
         // ////////////////  核心逻辑  end  ////////////////////////////////////////////
     }
 
     /**
-     * 将待新增位置加入所选「作用域+分组」，并移除切换命中的已有收藏
+     * 在指定「作用域+分组」上执行切换（1.8.4 新语义统一写入路径，替代旧版 performAdd 的
+     * 「先把各作用域命中全删再加」=移动语义）：
+     * - 目标分组已包含该位置 → 只从该分组移除该条（其它分组/作用域不动）；
+     * - 目标分组未包含 → 加入该分组（其它分组/作用域不动，允许同内容重复存在于多个列表）；
+     * - 项目作用域下项目外位置无法保存，跳过并计入提示。
      *
      * @param targetGroup 目标分组名（作用域内已存在的分组；写入收藏的 listName）
      */
-    private fun performAdd(
+    private fun performToggleAtTarget(
         project: Project,
         scope: FavoriteScope,
         targetGroup: String,
-        candidates: List<AddActionSupport.PendingLocation>,
-        toRemove: List<com.aogg.favorites.ui.ScopedBookmark>,
+        locations: List<AddActionSupport.PendingLocation>,
+        extra: (Bookmark) -> Boolean,
         lineMode: Boolean
     ) {
-        // ////////////////  核心逻辑：先移除切换命中的收藏（两个作用域）  start  //////////
-        toRemove.forEach { removeBookmark(project, it) }
-        // ////////////////  核心逻辑  end  ////////////////////////////////////////////
-
-        // ////////////////  核心逻辑：按作用域写入收藏（GLOBAL/SHARED=绝对路径）  start  /////////
+        // ////////////////  准备数据：写入路径同一管理器  start  /////////////////////////
         val manager = FavoritesScopeResolver.managerFor(project, scope)
+        // ////////////////  准备数据  end  ///////////////////////////////////////////
+
+        // ////////////////  准备数据：各位置在目标分组的包含状态（移除前快照）  start  ////////
+        // 必须先整体快照再分派增删：切换语义要求"目标分组是否已包含"按进入本方法时的状态判定，
+        // 若先删后查会把 REMOVE 分支误判成 ADD（删掉后查不到→又加回，切换变成原地重写）
+        val targetSnapshot = locations.map { location ->
+            location to AddActionSupport.findExistingInGroup(project, location, scope, targetGroup, extra)
+        }
+        // ////////////////  准备数据  end  ///////////////////////////////////////////
+
+        // ////////////////  核心逻辑一：目标分组已包含的位置 → 只从该分组移除  start  ///////
+        var removedCount = 0
+        for ((_, hits) in targetSnapshot) {
+            hits.forEach { hit ->
+                if (manager.removeBookmark(hit.bookmark.id)) removedCount++
+            }
+        }
+        // ////////////////  核心逻辑一  end  /////////////////////////////////////////
+
+        // ////////////////  核心逻辑二：目标分组未包含的位置 → 加入该分组  start  ///////////
         var successCount = 0
         var skipped = 0
-        for (location in candidates) {
+        val otherListHits = HashSet<Pair<FavoriteScope, String>>()
+        for ((location, hitsInTarget) in targetSnapshot) {
+            if (hitsInTarget.isNotEmpty()) {
+                continue // 快照里目标分组已包含：上面已移除，本分支不再加入（= 切换到移除）
+            }
             val storagePath = AddActionSupport.storagePathFor(scope, location)
             if (storagePath == null) {
                 // 项目外位置无法加入项目收藏（全局收藏可存绝对路径）
@@ -228,42 +260,45 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
             )
             if (manager.addBookmark(bookmark)) {
                 successCount++
+                // 多列表重复提示：该位置在其它 (作用域,分组) 的既有收藏集合（不含目标分组）
+                AddActionSupport.findExisting(project, location, extra)
+                    .filter { it.scope != scope || it.bookmark.listName != targetGroup }
+                    .forEach { otherListHits.add(it.scope to it.bookmark.listName) }
             }
         }
-        // ////////////////  核心逻辑  end  ////////////////////////////////////////////
+        // ////////////////  核心逻辑二  end  /////////////////////////////////////////
 
         // ////////////////  逻辑后：结果通知与刷新  start  //////////////////////////////
-        val removeCount = toRemove.size
         // 通知文案带目标分组路径（如「项目收藏/父组/子组」），与分组选择语义对应
         val scopeText = "${scope.label}/$targetGroup"
+        // 加进目标分组但其它列表已有同内容 → 附一句多列表重复说明（多位置取并集数量）
+        val otherNote = if (successCount > 0) AddActionSupport.otherListsNote(otherListHits.size) else null
         val message = when {
-            successCount > 0 && removeCount > 0 -> "已添加 $successCount 个收藏到「$scopeText」，移除 $removeCount 个收藏"
-            successCount > 0 && candidates.size == 1 && lineMode ->
-                "已添加收藏（行 ${candidates.first().lineNumber + 1}）到「$scopeText」"
+            successCount > 0 && removedCount > 0 ->
+                "已添加 $successCount 个收藏到「$scopeText」，并从该分组移除 $removedCount 个已有收藏"
+            successCount > 0 && locations.size == 1 && lineMode ->
+                "已添加收藏（行 ${locations.first().lineNumber + 1}）到「$scopeText」"
             successCount > 0 -> "已添加 $successCount 个收藏到「$scopeText」"
-            else -> removalMessage(lineMode)
+            removedCount > 0 && lineMode -> "已从「$scopeText」移除该行的收藏"
+            removedCount > 0 -> "已从「$scopeText」移除收藏"
+            else -> "未发生变更"
         }.let { base ->
-            if (skipped > 0) "$base\n（跳过 $skipped 个项目外位置：项目收藏仅支持项目内路径）" else base
+            val withNote = otherNote?.let { "$base$it" } ?: base
+            if (skipped > 0) "$withNote\n（跳过 $skipped 个项目外位置：项目收藏仅支持项目内路径）" else withNote
         }
-        Messages.showInfoMessage(project, message, if (successCount > 0) "添加收藏成功" else "收藏操作")
-        if (successCount > 0 || removeCount > 0) {
-            BookmarkRefreshHelper.refreshAfterChange(project)
+        val changed = successCount > 0 || removedCount > 0
+        if (changed || skipped > 0) {
+            val title = when {
+                successCount > 0 -> "添加收藏成功"
+                removedCount > 0 -> "移除收藏"
+                else -> "收藏操作"
+            }
+            Messages.showInfoMessage(project, message, title)
+            // 仅真实增删才触发全局刷新（纯跳过提示不刷新）
+            if (changed) BookmarkRefreshHelper.refreshAfterChange(project)
         }
         // ////////////////  逻辑后  end  //////////////////////////////////////////////
     }
-
-    /**
-     * 按作用域移除收藏
-     */
-    private fun removeBookmark(project: Project, item: com.aogg.favorites.ui.ScopedBookmark) {
-        FavoritesScopeResolver.managerFor(project, item.scope).removeBookmark(item.bookmark.id)
-    }
-
-    /**
-     * 切换移除的提示文案（沿用历史措辞）
-     */
-    private fun removalMessage(lineMode: Boolean): String =
-        if (lineMode) "已移除该行的收藏" else "已移除收藏"
 
     /**
      * 按上下文启用：编辑器→行收藏；项目视图/标签页→文件/文件夹收藏。
@@ -297,7 +332,8 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
          * gutter 手势入口（Ctrl/⌘+点击行号区/图标区）：把编辑器指定行切换加入/移出「当前项目」匿名收藏
          *
          * - 固定当前项目作用域，不弹作用域二选一（原生书签手势接管语义）；
-         * - 切换语义与 F11 一致：该行已有收藏（任意类型/作用域）→ 全部移除；否则加入项目收藏；
+         * - 1.8.4 切换语义：只在目标分组（该作用域上次使用的分组）上切换——目标分组已有该行
+         *   收藏（任意类型）→ 只从该分组移除；没有 → 加入该分组；其它分组/作用域一律不动；
          * - 由 FavoritesGutterGestureListener 调用；任何一步失败仅记日志。
          *
          * @param project 当前项目

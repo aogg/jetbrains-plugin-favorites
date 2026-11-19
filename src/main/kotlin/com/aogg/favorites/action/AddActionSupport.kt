@@ -140,11 +140,13 @@ object AddActionSupport {
     }
 
     /**
-     * 检测某位置在各作用域内是否已存在收藏（用于添加时的切换语义判定）
+     * 检测某位置在各作用域内是否已存在收藏（1.8.4 起用于「多列表重复收藏」语义下的
+     * 既有信息统计：弹窗标识已收藏分组、通知文案统计其它列表数量），不再承担
+     * 旧版「任一作用域已存在→全局切换移除」的决策（见 [decideTargetGroupToggle]）
      *
      * @param extra 附加过滤（如仅匿名收藏、仅助记符收藏），与历史行为保持一致
      * @return 命中的收藏（带作用域；项目作用域按相对路径匹配，共享/全局作用域按绝对路径匹配，
-     *         顺序 项目 → 共享 → 全局）
+     *         顺序 项目 → 共享 → 全局；同一位置可同时存在于多个分组/作用域）
      */
     fun findExisting(
         project: Project,
@@ -192,6 +194,66 @@ object AddActionSupport {
             bookmark.filePath == path &&
             bookmark.lineNumber == location.lineNumber &&
             extra(bookmark)
+    }
+
+    /**
+     * 目标分组切换决策结果（1.8.4「按 (作用域,分组) 切换」新语义）
+     *
+     * @param toggle [TargetGroupToggle.ADD]=目标分组未包含该位置→加入；
+     *               [TargetGroupToggle.REMOVE]=目标分组已包含→只从该分组移除
+     */
+    enum class TargetGroupToggle { ADD, REMOVE }
+
+    /**
+     * 按目标分组是否已包含该位置，决策「加入 / 只从该分组移除」（1.8.4 新语义核心纯函数，可单测）
+     *
+     * 新语义（替代旧版「任一作用域已存在→切换移除/移动」）：
+     * - 目标 (作用域,分组) 已包含 → [TargetGroupToggle.REMOVE]：只从该分组移除该条；
+     * - 未包含 → [TargetGroupToggle.ADD]：加入该分组；
+     * - 该位置在其它分组/作用域的既有收藏一律不动（保留，形成同内容多列表重复）——
+     *   「其它列表包含集合」不参与本决策，仅用于通知文案（[otherListsNote]）与弹窗标识。
+     *
+     * @param targetGroupContains 目标 (作用域,分组) 是否已包含该位置（以写入同一管理器的查询为准）
+     * @return 切换决策
+     */
+    fun decideTargetGroupToggle(targetGroupContains: Boolean): TargetGroupToggle =
+        if (targetGroupContains) TargetGroupToggle.REMOVE else TargetGroupToggle.ADD
+
+    /**
+     * 通知附注：该位置在其它列表已有收藏时的提示后缀（1.8.4 多列表语义新增，可单测）
+     *
+     * @param otherListCount 其它 (作用域,分组) 的命中数量（不含目标分组；0=无）
+     * @return 非零返回「（该收藏已存在于 N 个其它列表）」；0 返回 null（不加附注）
+     */
+    fun otherListsNote(otherListCount: Int): String? =
+        if (otherListCount > 0) "（该收藏已存在于 $otherListCount 个其它列表）" else null
+
+    /**
+     * 检测某位置在指定「作用域+分组」内是否已存在收藏（1.8.4 新增）
+     *
+     * 与写入路径同一管理器（[FavoritesScopeResolver.managerFor]，共享作用域含订阅集合的聚合视图），
+     * 保证「目标分组已包含」判定与切换写入/移除（performToggleAtTarget）落在同一数据上。
+     *
+     * @param extra 附加过滤（匿名/助记符/行上下文全类型），与 [findExisting] 同语义
+     * @return 该 (作用域,分组) 内命中的收藏（命中多条时全部返回；一般至多一条）
+     */
+    fun findExistingInGroup(
+        project: Project,
+        location: PendingLocation,
+        scope: FavoriteScope,
+        listName: String,
+        extra: (Bookmark) -> Boolean = { true }
+    ): List<ScopedBookmark> {
+        // ////////////////  准备数据：与写入路径同一管理器的该分组收藏  start  ///////////////
+        val manager = FavoritesScopeResolver.managerFor(project, scope)
+        val path = storagePathFor(scope, location) ?: return emptyList()
+        // ////////////////  准备数据  end  /////////////////////////////////////////////
+
+        // ////////////////  核心逻辑：按该分组名过滤命中  start  /////////////////////////
+        return manager.getAllBookmarks()
+            .filter { it.listName == listName && matchesLocation(it, path, location, extra) }
+            .map { ScopedBookmark(scope, it) }
+        // ////////////////  核心逻辑  end  /////////////////////////////////////////////
     }
 
     /**

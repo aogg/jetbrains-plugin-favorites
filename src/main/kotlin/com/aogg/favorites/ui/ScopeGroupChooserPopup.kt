@@ -61,7 +61,14 @@ import javax.swing.tree.TreeSelectionModel
  *   弹窗打开时默认选中「上次作用域 + 该作用域的上次分组」（高亮 + 滚动到位）；
  *   记住的分组已被删除时回退默认「收藏」（复用 AddActionSupport.resolveTargetGroup）；
  * - 确认选择后同时记住作用域与分组，供下次默认选中与原生快捷键接管路径共用；
- * - 「已存在收藏 → 切换移除」语义由调用方（AddAnonymousBookmarkAction 等）在弹窗之前/之后处理，本弹窗不感知。
+ * - 「按 (作用域,分组) 切换」语义由调用方（AddAnonymousBookmarkAction 等）在确认回调里处理，本弹窗不感知。
+ *
+ * 1.8.4 新增「已收藏分组」标识：
+ * - [chooseScopeAndGroup] 的可选参数 [existingGroups]（「作用域+分组」集合，多位置批量任一命中即标）
+ *   非空时，树上对应分组名追加灰色「 ✓」，用户一眼可见哪些分组已包含待收藏内容；
+ * - 后缀只在渲染层拼接（[ScopeGroupNodeRenderer]），不进 GroupNode.toString：
+ *   自带输入过滤（TypeAheadSelector 按 scope.label/path 前缀匹配）与快速搜索不受影响，
+ *   记住上次选择逻辑不变；参数为 null（默认）时渲染行为与 1.8.3 完全一致。
  *
  * 1.8.1 新增右键分组管理（语义完全对齐收藏工具窗口 BookmarksTree 的分组 CRUD）：
  * - 右键【作用域根节点】或【默认列表「收藏」】→「新建列表」（在该作用域新建顶级列表）；
@@ -138,15 +145,24 @@ object ScopeGroupChooserPopup {
      * @param anchor 触发动作的锚点组件（来自 AnActionEvent 的 PlatformDataKeys.CONTEXT_COMPONENT）。
      *   多显示器多 IDE 项目窗口并开时全局焦点窗口可能不是触发动作的窗口，弹窗必须锚定触发组件
      *   而不是「当前焦点窗口」；为空或不可见时回退旧行为（焦点窗口居中）
+     * @param existingGroups 已包含待收藏位置的「作用域+分组」集合（1.8.4 新增，可选）：
+     *   非空时树上对应分组名追加灰色「 ✓」已收藏标识（任一待收藏位置命中即标）；
+     *   null（默认）不标识，行为与 1.8.3 完全一致；不影响输入过滤/快速搜索/记住上次选择
      * @param onChosen 确认回调，参数为 (作用域, 目标分组名)，在 EDT 执行（弹窗已关闭后触发）
      */
     fun chooseScopeAndGroup(
         project: Project,
         anchor: Component? = null,
+        existingGroups: Set<Pair<FavoriteScope, String>>? = null,
         onChosen: (scope: FavoriteScope, groupName: String) -> Unit
     ) {
         // 构建控制器（持有弹窗与树，右键分组管理需要在原地重建树，不能一次性搭完就丢引用）
-        ScopeGroupChooserController(project = project, onChosen = onChosen, anchor = anchor).show()
+        ScopeGroupChooserController(
+            project = project,
+            onChosen = onChosen,
+            anchor = anchor,
+            existingGroups = existingGroups
+        ).show()
     }
 
     /**
@@ -205,10 +221,15 @@ object ScopeGroupChooserPopup {
     private const val DOUBLE_CLICKED_CONFIRM = "favoritesScopeGroupDoubleClickedConfirm"
 
     /**
-     * 节点渲染器：作用域根=作用域图标+名称；分组=文件夹图标+名称（默认列表追加灰色「（默认）」），
+     * 节点渲染器：作用域根=作用域图标+名称；分组=文件夹图标+名称（默认列表追加灰色「（默认）」，
+     * 1.8.4 起已包含待收藏位置的分组追加灰色「 ✓」已收藏标识），
      * 分组 tooltip 展示完整层级路径
+     *
+     * @param existingGroups 已包含待收藏位置的「作用域+分组」集合（null=不标识，行为与 1.8.3 一致）
      */
-    private class ScopeGroupNodeRenderer : ColoredTreeCellRenderer() {
+    private class ScopeGroupNodeRenderer(
+        private val existingGroups: Set<Pair<FavoriteScope, String>>? = null
+    ) : ColoredTreeCellRenderer() {
 
         override fun customizeCellRenderer(
             tree: JTree,
@@ -239,6 +260,11 @@ object ScopeGroupChooserPopup {
                         // 完整层级路径放 tooltip（树形已表达层级，不重复占宽度）
                         toolTipText = payload.path
                     }
+                    // 1.8.4：该分组已包含待收藏位置（任一位置命中即标）→ 追加灰色 ✓
+                    // 后缀只改渲染文本，不进 GroupNode.toString，不影响输入过滤/快速搜索
+                    if (existingGroups != null && (payload.scope to payload.listName) in existingGroups) {
+                        append(" ✓", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                    }
                 }
                 else -> append(payload?.toString() ?: "")
             }
@@ -256,7 +282,14 @@ object ScopeGroupChooserPopup {
     private class ScopeGroupChooserController(
         private val project: Project,
         private val onChosen: (scope: FavoriteScope, groupName: String) -> Unit,
-        private val anchor: Component? = null
+        private val anchor: Component? = null,
+
+        /**
+         * 已包含待收藏位置的「作用域+分组」集合（1.8.4 新增；null=不标识）。
+         * 渲染器持有同一集合引用：右键分组管理原地重建树时组件（含渲染器）复用，
+         * 标识随重建后的树自动保持
+         */
+        private val existingGroups: Set<Pair<FavoriteScope, String>>? = null
     ) {
 
         /** 弹窗（操作完成后需要保持打开，原地重建树） */
@@ -286,8 +319,8 @@ object ScopeGroupChooserPopup {
                 showsRootHandles = true
                 selectionModel.selectionMode = TreeSelectionModel.SINGLE_TREE_SELECTION
                 // 显式调用 setCellRenderer（此处虽非 JTree 子类内部，仍统一写法避免同类"裸字段赋值不触发
-                // property change"陷阱）
-                setCellRenderer(ScopeGroupNodeRenderer())
+                // property change"陷阱）；1.8.4 起渲染器带已收藏分组标识（null=不标识）
+                setCellRenderer(ScopeGroupNodeRenderer(existingGroups))
                 // 自带输入过滤：连续键入即按路径前置匹配并选中
                 addKeyListener(TypeAheadSelector(this))
                 installDoubleClickConfirm(this)

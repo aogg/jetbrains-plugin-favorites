@@ -90,6 +90,6 @@ class AddFileFolderFavoriteAction : AnAction("收藏", DESCRIPTION, null) {
 
         /** 动作描述：中文说明会弹出「作用域+分组」选择（供菜单 tooltip / 查找操作展示） */
         private const val DESCRIPTION =
-            "收藏选中的文件/文件夹：弹出「作用域+分组」选择（默认记住上次选择，多选批量一次）；已收藏的位置则切换移除"
+            "收藏选中的文件/文件夹：弹出「作用域+分组」选择（默认记住上次选择，多选批量一次）；目标分组已包含则从该分组移除，其它列表不受影响（同一内容可收藏到多个列表）"
     }
 }

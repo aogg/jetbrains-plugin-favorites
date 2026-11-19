@@ -219,20 +219,112 @@ object NativeBookmarkActionIntegration {
     private const val GOTO_BOOKMARK_PREFIX = "GotoBookmark"
 
     /**
-     * 原生「书签」右键菜单组（2023.3 平台 idea/LangActions.xml，均为无 class 的 XML DefaultActionGroup）：
+     * 原生「书签」右键菜单组（均为无 class 的 XML DefaultActionGroup，无 update() 强制可见）：
      * - popup@ExpandableBookmarkContextMenu：项目视图右键与编辑器标签页右键的「书签」弹出组
      *   （ProjectViewPopupMenu 以 <reference> 引用；EditorTabPopupMenu 以 add-to-group 挂载；
      *   组内原子项：AddAnotherBookmark / EditBookmark / ToggleBookmark）；
      * - popup@BookmarkContextMenu：编辑器行号区右键的平铺书签组（挂 EditorGutterPopupMenu；
      *   组内原子项：AddAnotherBookmark / EditBookmark / ToggleBookmark /
      *   DeleteMnemonicFromBookmark / ToggleBookmarkWithMnemonic）。
-     * 两组均无自定义类（无 update 强制可见），随 templatePresentation 隐藏可靠，恢复同机制；
-     * 编辑器正文右键（EditorPopupMenu）2023.3 未挂任何书签组，无需处理。
+     *
+     * 1.8.4 平台调研结论（raw.githubusercontent.com 各分支核实）：
+     * - 233/241/242：组定义在 platform/platform-resources/src/idea/LangActions.xml；
+     *   251/252/262：书签动作整体迁到独立模块 platform/bookmarks/resources/intellij.platform.bookmarks.xml，
+     *   但两组的 id 与结构完全不变，且仍然是无 class 的 XML DefaultActionGroup；
+     * - 挂载点跨版本稳定：popup@BookmarkContextMenu→EditorGutterPopupMenu；
+     *   popup@ExpandableBookmarkContextMenu→EditorTabPopupMenu + ProjectViewPopupMenu（reference）；
+     *   251+ 额外把 BookmarkOpenTabsGroup 挂到 EditorTabsEntryPoint（新挂载位置）；
+     * - 全分支均未发现组类在 update() 强制可见（组无 class，平台 DefaultActionGroup），
+     *   templatePresentation.isVisible=false 隐藏可靠，无需 replaceAction 换空组兜底。
+     *
+     * 漏藏根因（用户在升级后的 IDE 上数据库表标签页右键仍见「书签」组）：仅按上述固定 id 在
+     * ActionManager 顶层逐 id 隐藏，对「组被包在无名父组里（251+ ProjectViewPopupMenu 的 reference
+     * 包裹组）/ 懒注册（251+ 书签模块动作注册时机晚于本插件 customizer）/ 新增挂载位置」等呈现
+     * 路径不再全覆盖；为此 1.8.4 新增结构清扫（[sweepAndHideNativeBookmarkGroups]），
+     * 在候选父组子树里按 id/类名递归识别并隐藏，本集合继续作为逐 id 隐藏的第一道隐藏保留。
      */
     private val NATIVE_BOOKMARK_MENU_GROUP_IDS = listOf(
         "popup@ExpandableBookmarkContextMenu",
         "popup@BookmarkContextMenu"
     )
+
+    /**
+     * 结构清扫的候选父组 id（1.8.4 新增）
+     *
+     * 覆盖原生书签组跨版本出现过的全部静态挂载位置；id 在当前版本不存在时
+     * （如 EditorTabPopupMenuEx 仅部分版本注册）自动跳过，不影响其它父组。
+     */
+    private val SWEEP_PARENT_GROUP_IDS = listOf(
+        "ProjectViewPopupMenu",
+        "EditorTabPopupMenu",
+        "EditorTabPopupMenuEx",
+        "EditorPopupMenu",
+        "EditorGutterPopupMenu",
+        "NavbarPopupMenu"
+    )
+
+    /**
+     * 已知原生书签右键组 id 集合（1.8.4 结构清扫用；与 [NATIVE_BOOKMARK_MENU_GROUP_IDS] 同源，
+     * 独立成集合常量供 [isNativeBookmarkMenuGroup] 纯函数匹配，方便单测直接引用）
+     */
+    internal val NATIVE_BOOKMARK_MENU_GROUP_ID_SET: Set<String> = setOf(
+        "popup@ExpandableBookmarkContextMenu",
+        "popup@BookmarkContextMenu"
+    )
+
+    /**
+     * 已知原生书签上下文菜单组类的简单名集合（防某版本把 XML 组换成带 class 的自定义组）
+     */
+    internal val NATIVE_BOOKMARK_MENU_CLASS_SIMPLE_NAMES: Set<String> = setOf(
+        "ExpandableBookmarkContextMenu",
+        "BookmarkContextMenu"
+    )
+
+    /**
+     * 原生书签相关类的包名前缀（com.intellij.ide.bookmark.*，类名第二道匹配）
+     */
+    internal const val NATIVE_BOOKMARK_CLASS_PACKAGE_PREFIX = "com.intellij.ide.bookmark."
+
+    /** 本插件自己的类名前缀（清扫绝对跳过，防误伤本插件的组/委托动作） */
+    internal const val OUR_ACTION_CLASS_PREFIX = "com.aogg.favorites."
+
+    /**
+     * 判定某动作（按 id 与类全名）是否为原生书签右键组（1.8.4 结构清扫核心纯函数，可单测）
+     *
+     * 匹配规则（任一命中即 true）：
+     * - id 命中 [NATIVE_BOOKMARK_MENU_GROUP_ID_SET]（跨版本稳定的 XML 组 id）；
+     * - 类简单名命中 [NATIVE_BOOKMARK_MENU_CLASS_SIMPLE_NAMES]
+     *   （防组被换成带 class 的自定义 DefaultActionGroup 子类）；
+     * - 类全名以 [NATIVE_BOOKMARK_CLASS_PACKAGE_PREFIX] 开头（com.intellij.ide.bookmark.* 组类）。
+     *
+     * 绝不命中本插件自己的类（com.aogg.favorites.* 前缀直接 false），保证清扫不误伤
+     * 本插件的组与委托动作。
+     *
+     * @param actionId 动作 id（可为 null：内联组/未注册 id 的组）
+     * @param actionClassFqName 动作类全名（可为 null）
+     * @return true=原生书签右键组（应隐藏）；false=不是（保留）
+     */
+    internal fun isNativeBookmarkMenuGroup(actionId: String?, actionClassFqName: String?): Boolean {
+        // ////////////////  校验参数：自家类名一律跳过  start  ///////////////////////////
+        if (actionClassFqName != null && actionClassFqName.startsWith(OUR_ACTION_CLASS_PREFIX)) return false
+        // ////////////////  校验参数  end  /////////////////////////////////////////////
+
+        // ////////////////  核心逻辑：id 命中已知书签组 id 集合  start  //////////////////
+        if (actionId != null && actionId in NATIVE_BOOKMARK_MENU_GROUP_ID_SET) return true
+        // ////////////////  核心逻辑  end  /////////////////////////////////////////////
+
+        // ////////////////  核心逻辑：类名命中（简单名精确匹配或包名前缀匹配）  start  ////
+        if (actionClassFqName != null) {
+            if (actionClassFqName.startsWith(NATIVE_BOOKMARK_CLASS_PACKAGE_PREFIX)) return true
+            val simpleName = actionClassFqName.substringAfterLast('.')
+            if (simpleName in NATIVE_BOOKMARK_MENU_CLASS_SIMPLE_NAMES) return true
+        }
+        // ////////////////  核心逻辑  end  /////////////////////////////////////////////
+
+        // ////////////////  返回  start  /////////////////////////////////////////////
+        return false
+        // ////////////////  返回  end  ///////////////////////////////////////////////
+    }
 
     /**
      * 需要接管（replaceAction）的原生动作 id → 转发目标与执行方式
@@ -297,8 +389,11 @@ object NativeBookmarkActionIntegration {
     /**
      * 隐藏原生书签界面动作（"隐藏原生书签界面"开关开启时调用）
      *
-     * 隐藏未接管的残余原生动作（ToggleBookmark0-9/A-Z、ShowTypeBookmarks）、原生 Bookmarks 动作组
-     * 与原生「书签」右键菜单组（项目视图/标签页/行号区，1.6.1 起纳入）
+     * 三道隐藏（幂等可重复调用，设置切换与启动 customizer 两条路径共用）：
+     * 1) 隐藏未接管的残余原生动作（ToggleBookmark0-9/A-Z、ShowTypeBookmarks）与原生 Bookmarks 动作组；
+     * 2) 按 [NATIVE_BOOKMARK_MENU_GROUP_IDS] 逐 id 隐藏原生「书签」右键菜单组（233~262 稳定 id）；
+     * 3) 结构清扫（1.8.4 新增）：在候选父组子树里按 id/类名递归识别并隐藏书签右键组，
+     *    覆盖固定 id 隐藏漏掉的呈现路径（无名包裹组/reference 代理/懒注册后的组/新增挂载位置）。
      */
     fun hideNativeActions(actionManager: ActionManager) {
         runCatching {
@@ -310,7 +405,87 @@ object NativeBookmarkActionIntegration {
             for (groupId in NATIVE_BOOKMARK_MENU_GROUP_IDS) {
                 hideAction(actionManager, state, groupId)
             }
+            sweepAndHideNativeBookmarkGroups(actionManager, state)
         }.onFailure { log.warn("隐藏原生书签界面动作失败（不影响其它功能）", it) }
+    }
+
+    /**
+     * 结构清扫：在候选父组（[SWEEP_PARENT_GROUP_IDS]，id 不存在自动跳过）的子树里递归查找
+     * 原生书签右键组（[isNativeBookmarkMenuGroup] 判定）并隐藏（1.8.4 新增）
+     *
+     * - 递归规则：DefaultActionGroup.getChildren 逐层下钻，`popup@` 合成 id 的组同样是
+     *   ActionGroup 实例照常递归；已访问的动作去重（防环/防重复隐藏）；
+     * - 隐藏方式：仍优先 templatePresentation.isVisible=false（调研确认 233~262 各版本
+     *   书签右键组均为无 class 的 XML DefaultActionGroup，无 update() 强制可见，
+     *   不需要 ActionManager.replaceAction 换不可见空组的兜底）；
+     * - 恢复记录：命中组有 id（含 popup@ 合成 id）时照常记入 state.hiddenActionIds
+     *   （关闭开关时随 restoreHiddenActions 一并恢复）；极少数无 id 内联组无法按 id 记录恢复，
+     *   只隐藏不记录（下次开关切换/重启时重新清扫即可再次隐藏）；
+     * - 防误伤：com.aogg.favorites.* 类名的动作一律跳过（不隐藏、也不再深入其子树）。
+     */
+    private fun sweepAndHideNativeBookmarkGroups(
+        actionManager: ActionManager,
+        state: FavoritesNativeIntegrationState.State
+    ) {
+        for (parentId in SWEEP_PARENT_GROUP_IDS) {
+            // ////////////////  核心逻辑：候选父组存在才处理（版本差异自动跳过）  start  ///////
+            val parent = runCatching { actionManager.getAction(parentId) }.getOrNull() ?: continue
+            if (parent !is com.intellij.openapi.actionSystem.ActionGroup) continue
+            // ////////////////  核心逻辑  end  /////////////////////////////////////////////
+
+            sweepGroupChildren(actionManager, state, parent, HashSet())
+        }
+    }
+
+    /**
+     * 递归遍历某组的子树：对每个子组做书签组判定并按需隐藏，再继续下钻
+     *
+     * @param actionManager 动作管理器（取 id 用）
+     * @param state 隐藏恢复记录
+     * @param group 当前所在组
+     * @param visited 已访问动作集合（防环/防重复）
+     */
+    private fun sweepGroupChildren(
+        actionManager: ActionManager,
+        state: FavoritesNativeIntegrationState.State,
+        group: com.intellij.openapi.actionSystem.ActionGroup,
+        visited: MutableSet<AnAction>
+    ) {
+        // ////////////////  核心逻辑：逐子项判定与下钻  start  /////////////////////////////
+        val children = runCatching { group.getChildren(null) }.getOrDefault(AnAction.EMPTY_ARRAY)
+        for (child in children) {
+            if (child == null) continue
+            // 自家组/委托动作：一律跳过（不隐藏、不深入）
+            if (child.javaClass.name.startsWith(OUR_ACTION_CLASS_PREFIX)) continue
+            if (!visited.add(child)) continue
+
+            val childId = runCatching { actionManager.getId(child) }.getOrNull()
+            if (child is com.intellij.openapi.actionSystem.ActionGroup) {
+                if (isNativeBookmarkMenuGroup(childId, child.javaClass.name)) {
+                    hideSweptGroup(actionManager, state, childId, child)
+                }
+                sweepGroupChildren(actionManager, state, child, visited)
+            }
+        }
+        // ////////////////  核心逻辑  end  /////////////////////////////////////////////
+    }
+
+    /**
+     * 隐藏清扫命中的书签组：有 id 走既有 hideAction（可恢复记录），无 id 直接改实例模板可见性
+     * （不记录恢复，见 [sweepAndHideNativeBookmarkGroups] 的恢复记录说明）
+     */
+    private fun hideSweptGroup(
+        actionManager: ActionManager,
+        state: FavoritesNativeIntegrationState.State,
+        groupId: String?,
+        group: AnAction
+    ) {
+        if (groupId != null) {
+            hideAction(actionManager, state, groupId)
+        } else {
+            runCatching { group.templatePresentation.isVisible = false }
+                .onFailure { log.warn("隐藏无 id 原生书签组失败（不影响其它功能）", it) }
+        }
     }
 
     /**
@@ -410,7 +585,9 @@ object NativeBookmarkActionIntegration {
  *
  * 动作管理器初始化时执行一次：
  * - 无条件接管原生书签动作（与设置开关无关，快捷键始终由本插件接管）；
- * - "隐藏原生书签界面"开关开启（默认）时额外隐藏残余原生动作与原生 Bookmarks 动作组。
+ * - "隐藏原生书签界面"开关开启（默认）时额外隐藏残余原生动作与原生 Bookmarks 动作组，
+ *   并对「书签」右键菜单组做按 id + 结构清扫两道隐藏（1.8.4：清扫覆盖新平台
+ *   无名包裹组/懒注册/新增挂载位置的漏藏，见 [NativeBookmarkActionIntegration.hideNativeActions]）。
  * 注册：plugin.xml 中 <actionConfigurationCustomizer implementation="..."/>
  */
 class NativeBookmarkActionCustomizer : ActionConfigurationCustomizer {
