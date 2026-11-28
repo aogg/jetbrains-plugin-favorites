@@ -249,6 +249,12 @@ class BookmarkManager(private val project: Project) : ScopedBookmarkManager {
     override fun childrenOf(parentId: String): List<ListInfo> = core.childrenOf(parentId)
 
     /**
+     * 同级重排列表顺序（1.8.6 树内拖动排序，仅同父级；默认列表恒第一）
+     */
+    override fun moveList(listId: String, targetParentId: String, targetIndex: Int): Boolean =
+        core.moveList(listId, targetParentId, targetIndex)
+
+    /**
      * 获取分组的完整层级路径（如「父/子」；分组不存在时原样返回名称）
      */
     override fun fullPath(name: String): String = core.fullPath(name)

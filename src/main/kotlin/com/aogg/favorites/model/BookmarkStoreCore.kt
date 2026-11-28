@@ -453,6 +453,85 @@ class BookmarkStoreCore(private val persistenceProvider: () -> BookmarkPersisten
     }
 
     /**
+     * 同级重排分组/列表的兄弟顺序（1.8.6 树内拖动排序核心）
+     *
+     * 顺序语义 = [lists] 的出现顺序（[childrenOf] 按该顺序过滤）：
+     * - 只允许**同父级**重排：`targetParentId` 必须等于该分组当前 parentId，绝不改变父子关系
+     *   （拖到分组正中想变子分组、拖到别的父级/作用域/共享集合 → 调用方拒绝，内核再兜一层）；
+     * - 默认列表「收藏」不可移动，且重排后仍必须位于顶级兄弟首位（插到它前面的落点返回 false）；
+     * - `targetIndex` 为「相对当前兄弟序列的插入下标」（0=最前，=兄弟数 表示末尾，即 JTree drop 的
+     *   childIndex 语义），越界自动钳制；
+     * - 结果顺序与调序前一致（拖回原位/落点等于当前位置）视为无变化返回 false，不落盘；
+     * - id 不存在、目标父级不匹配、同级兄弟不足两个时返回 false（只有唯一子分组时静默无效、不报错）。
+     *
+     * 重排只调整同父级兄弟在 [lists] 中的占位，非兄弟元素保持原位（其它层级相对顺序不受影响）；
+     * 成功后走既有 [saveToStorage] 落盘（ListData 数组顺序即持久化顺序），重启后顺序保持。
+     *
+     * @param listId 被移动的分组 id
+     * @param targetParentId 目标父分组 id（必须等于该分组当前 parentId；""=顶级）
+     * @param targetIndex 插入下标（相对当前兄弟序列，越界钳制）
+     * @return true=顺序已变化并已落盘；false=拒绝或顺序无变化
+     */
+    fun moveList(listId: String, targetParentId: String, targetIndex: Int): Boolean {
+        ensureLoaded()
+        synchronized(lists) {
+            ensureDefaultListLocked()
+
+            // ////////////////  校验参数：分组存在/非默认列表/同父级  start  ///////////////
+            val moving = lists.firstOrNull { it.id == listId } ?: return false
+            if (moving.name == Bookmark.DEFAULT_LIST_NAME) return false
+            if (moving.parentId != targetParentId) return false
+            // ////////////////  校验参数  end  ////////////////////////////////////////////
+
+            // ////////////////  准备数据：当前兄弟序列与去掉自身后的目标下标  start  ///////
+            val siblings = lists.filter { it.parentId == targetParentId }
+            if (siblings.size < 2) return false
+            val currentIndex = siblings.indexOfFirst { it.id == listId }
+            if (currentIndex < 0) return false
+            val others = siblings.filter { it.id != listId }
+            // targetIndex 是「相对当前兄弟序列（含被移动项）」的插入下标，去掉自身后修正
+            val rawIndex = targetIndex.coerceIn(0, siblings.size)
+            val insertIndex = (if (rawIndex > currentIndex) rawIndex - 1 else rawIndex).coerceIn(0, others.size)
+            val reordered = ArrayList<ListInfo>(siblings.size).apply {
+                addAll(others)
+                add(insertIndex, moving)
+            }
+            // ////////////////  准备数据  end  ////////////////////////////////////////////
+
+            // ////////////////  校验：顶级默认列表恒第一，绝不静默插到它前面  start  //////
+            if (targetParentId == ListInfo.ROOT_PARENT_ID &&
+                reordered.firstOrNull()?.name != Bookmark.DEFAULT_LIST_NAME
+            ) {
+                return false
+            }
+            // ////////////////  校验  end  ////////////////////////////////////////////////
+
+            // ////////////////  校验：顺序无变化时按 no-op 返回（不落盘）  start  /////////
+            if (reordered.map { it.id } == siblings.map { it.id }) return false
+            // ////////////////  校验  end  ////////////////////////////////////////////////
+
+            // ////////////////  核心逻辑：兄弟按新顺序回填原占位（非兄弟保持原位）  start  //
+            var cursor = 0
+            val rebuilt = ArrayList<ListInfo>(lists.size)
+            for (info in lists) {
+                if (info.parentId == targetParentId) {
+                    rebuilt.add(reordered[cursor++])
+                } else {
+                    rebuilt.add(info)
+                }
+            }
+            lists.clear()
+            lists.addAll(rebuilt)
+            // ////////////////  核心逻辑  end  ////////////////////////////////////////////
+        }
+
+        // ////////////////  逻辑后：持久化（数组顺序即持久化顺序，重启后保持）  start  ////
+        saveToStorage()
+        // ////////////////  逻辑后  end  ////////////////////////////////////////////////
+        return true
+    }
+
+    /**
      * 获取分组的完整层级路径（如「父/子」，供弹窗与展示用）
      *
      * @param name 分组名（须已存在；环数据下沿链截断，绝不死循环）

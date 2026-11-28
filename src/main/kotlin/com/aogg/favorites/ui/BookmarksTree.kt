@@ -61,6 +61,10 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.ui.TreeUIHelper
 import com.intellij.ui.treeStructure.Tree
+import java.awt.GraphicsEnvironment
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.event.ActionEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -69,9 +73,12 @@ import java.io.File
 import java.util.Locale
 import javax.swing.AbstractAction
 import javax.swing.Action
+import javax.swing.DropMode
 import javax.swing.JComponent
+import javax.swing.JTree
 import javax.swing.KeyStroke
 import javax.swing.Timer
+import javax.swing.TransferHandler
 import javax.swing.event.PopupMenuEvent
 import javax.swing.event.PopupMenuListener
 import javax.swing.event.TreeExpansionEvent
@@ -80,6 +87,74 @@ import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.ExpandVetoException
 import javax.swing.tree.TreePath
+
+/**
+ * 列表拖动排序的本地拖拽载荷（1.8.6 新增）
+ *
+ * 只在本 JVM 的收藏树内流转（不携带字符串文本 flavor，避免拖到编辑器/其它组件被当成文本粘贴）：
+ * 记录拖动来源的作用域、共享集合 id、列表 id 与父级 id，落点必须完全一致才允许放置（只做同级排序）。
+ */
+private class ListReorderDragPayload(
+    val scope: FavoriteScope,
+    val collectionId: String,
+    val listId: String,
+    val parentId: String
+)
+
+/**
+ * 列表拖动排序专用 DataFlavor：
+ * 显式使用 JVM 本地对象引用 flavor（`application/x-java-jvm-local-objectref;class=...`），
+ * 只在本 JVM 内拖拽、不会被序列化成文本，拖到编辑器/其它组件也不会变成粘贴文本
+ */
+private val LIST_REORDER_FLAVOR: DataFlavor = DataFlavor(
+    DataFlavor.javaJVMLocalObjectMimeType + ";class=" + ListReorderDragPayload::class.java.name,
+    "Favorites list reorder",
+    ListReorderDragPayload::class.java.classLoader
+)
+
+/**
+ * 列表拖动排序的 Transferable（只支持 [LIST_REORDER_FLAVOR]，其它 flavor 一律拒绝）
+ */
+private class ListReorderTransferable(
+    private val payload: ListReorderDragPayload
+) : Transferable {
+
+    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(LIST_REORDER_FLAVOR)
+
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor == LIST_REORDER_FLAVOR
+
+    override fun getTransferData(flavor: DataFlavor): Any {
+        if (flavor != LIST_REORDER_FLAVOR) throw UnsupportedFlavorException(flavor)
+        return payload
+    }
+}
+
+/**
+ * 列表兄弟容器上下文（1.8.6 拖动排序落点解析）：
+ * 能承载「可重排列表兄弟」的树节点 + 其子列表所属的父级 id
+ *
+ * @param scope 容器所属作用域
+ * @param collectionId 共享作用域下的集合 id（项目/全局作用域为 ""）
+ * @param parentId 容器内列表节点的 parentId（顶级容器=""，分组容器=该分组 id）
+ */
+private data class ListContainerContext(
+    val scope: FavoriteScope,
+    val collectionId: String,
+    val parentId: String
+)
+
+/**
+ * 拖动排序落点（所有权校验已通过，可直接交给作用域管理器执行）
+ *
+ * @param insertIndex 相对当前兄弟序列的插入下标（=兄弟数 表示末尾）
+ */
+private data class ListDropTarget(
+    val scope: FavoriteScope,
+    val collectionId: String,
+    val listId: String,
+    val parentId: String,
+    val insertIndex: Int
+)
 
 /**
  * 作用域节点用户对象（树第一层，固定三个：项目收藏/共享收藏/全局收藏）
@@ -801,6 +876,10 @@ class BookmarksTree(
 
         // 目录结构实时刷新：监听 VFS 结构事件（新建/删除/移动）防抖批量刷新命中的已物化目录，项目关闭时随 Disposer 注销
         registerDirStructureListener()
+
+        // ////////////////  列表拖动排序（1.8.6）  start  //////////////////////////////
+        installListReorderDnd()
+        // ////////////////  列表拖动排序  end  ////////////////////////////////////////
 
         refresh()
     }
@@ -3360,6 +3439,307 @@ class BookmarksTree(
             else -> {}
         }
     }
+
+    // ==================== 列表拖动排序（1.8.6） ====================
+
+    /**
+     * 安装列表拖动排序：JTree 自带 INSERT 插入模式 + 自定义 [ListReorderTransferHandler]
+     *
+     * - `dropMode=INSERT`：拖到某行上半区 = 插到该兄弟之前；下半区 = 插到之后（该行是父容器最后一个
+     *   可见子节点时 JTree 给「父容器 + childCount」，作用域/集合容器即追加到末尾，分组容器若已到收藏
+     *   骨架子项区则拒绝）；非叶子分组节点正中 =「放置到该节点上」（childIndex=-1，想变成子分组）→
+     *   校验拒绝（禁止光标），绝不实现移动分组语义；
+     * - `dragEnabled=true`：自动识别拖动；只有列表/分组节点（非默认列表、非只读集合、未过滤）能产生载荷，
+     *   其它节点 createTransferable 返回 null，不会开始拖动，也不影响既有右键菜单/双击/展开；
+     * - 无图形环境（headless）时跳过：JTree.setDragEnabled 会抛 HeadlessException，工具窗口本身也不会创建。
+     */
+    private fun installListReorderDnd() {
+        if (GraphicsEnvironment.isHeadless()) {
+            log.info("FavoritesTree[列表拖动排序] 跳过安装：headless（无图形环境）")
+            return
+        }
+        dropMode = DropMode.INSERT
+        dragEnabled = true
+        transferHandler = ListReorderTransferHandler()
+        log.info("FavoritesTree[列表拖动排序] 已安装：dropMode=INSERT（插入模式） dragEnabled=true（自动拖动）")
+    }
+
+    /**
+     * 列表拖动排序处理器：
+     * - 拖动来源校验（createTransferable）：必须是列表/分组节点、非默认列表「收藏」、非只读共享集合、未过滤；
+     * - 落点校验（canImport / importData）：必须是同一作用域 + 同一共享集合 + 同一父级；
+     * - 执行：调用作用域管理器 [ScopedBookmarkManager.moveList] 同级重排（内核校验 + 落盘），
+     *   成功后排队刷新树并重新选中被拖动分组；无变化/保存失败记日志（不静默吞）。
+     */
+    private inner class ListReorderTransferHandler : TransferHandler() {
+
+        /**
+         * 只声明 MOVE：拖拽仅用于同级重排，不复制、不写入系统剪贴板
+         */
+        override fun getSourceActions(c: JComponent?): Int = TransferHandler.MOVE
+
+        /**
+         * 生成拖拽载荷：不可拖动的节点返回 null（Swing 随即取消本次拖动，不出现拖动光标）
+         */
+        override fun createTransferable(c: JComponent?): Transferable? {
+            if (c !== this@BookmarksTree) return null
+            val payload = buildListDragPayload() ?: return null
+            log.debug(
+                "FavoritesTree[列表拖动排序] 开始拖动：scope=${payload.scope.name}（作用域）" +
+                    " collectionId=${payload.collectionId}（共享集合 id） listId=${payload.listId}（分组 id）"
+            )
+            return ListReorderTransferable(payload)
+        }
+
+        /**
+         * 是否允许放置：落点合法才显示「可移动」光标与 JDK 的插入线，否则显示禁止光标
+         */
+        override fun canImport(support: TransferHandler.TransferSupport): Boolean =
+            resolveListDropTarget(support) != null
+
+        /**
+         * 执行同级重排：先记录同父级顺序，成功后刷新并恢复选中；失败仅日志（非模态，不弹窗打断）
+         */
+        override fun importData(support: TransferHandler.TransferSupport): Boolean {
+            val target = resolveListDropTarget(support) ?: return false
+            val manager = managerFor(target.scope)
+            val before = manager.childrenOf(target.parentId).map { it.id }
+            // UI 事件边界：内核/持久化异常不能把 EDT 打崩，记录日志后按失败处理（不静默吞）
+            val moved = try {
+                manager.moveList(target.listId, target.parentId, target.insertIndex)
+            } catch (e: Exception) {
+                log.error(
+                    "FavoritesTree[列表拖动排序] 同级重排失败：scope=${target.scope.name}（作用域）" +
+                        " collectionId=${target.collectionId}（共享集合 id） parentId=${target.parentId}（父级 id）" +
+                        " listId=${target.listId}（分组 id） insertIndex=${target.insertIndex}（插入下标）",
+                    e
+                )
+                return false
+            }
+            if (!moved) {
+                log.info(
+                    "FavoritesTree[列表拖动排序] 顺序未变化（落点即当前位置或被内核校验拒绝）：" +
+                        "listId=${target.listId}（分组 id） insertIndex=${target.insertIndex}（插入下标）"
+                )
+                return false
+            }
+            val after = manager.childrenOf(target.parentId).map { it.id }
+            if (after == before) {
+                log.warn(
+                    "FavoritesTree[列表拖动排序] 内核返回成功但同父级顺序未变化：" +
+                        "listId=${target.listId}（分组 id） insertIndex=${target.insertIndex}（插入下标）"
+                )
+                return false
+            }
+            log.info(
+                "FavoritesTree[列表拖动排序] 已调整同级顺序：scope=${target.scope.name}（作用域）" +
+                    " collectionId=${target.collectionId}（共享集合 id） parentId=${target.parentId}（父级 id）" +
+                    " listId=${target.listId}（分组 id） insertIndex=${target.insertIndex}（插入下标）" +
+                    " before=$before（调整前） after=$after（调整后）"
+            )
+            // 刷新会整体重建模型：排队到共享作用域消息总线触发的工具窗口刷新之后，保证最终选中态生效
+            ApplicationManager.getApplication().invokeLater {
+                if (project.isDisposed) return@invokeLater
+                refreshAndSelectList(target.scope, target.collectionId, target.listId)
+            }
+            return true
+        }
+    }
+
+    /**
+     * 按当前选中节点构造拖拽载荷（只允许可写的列表/分组节点）
+     *
+     * 拒绝（返回 null → 不能拖动）：
+     * - 搜索过滤激活（过滤树是重建出来的临时视图，顺序与存储顺序可能错位）；
+     * - 非列表节点（作用域根/共享集合根/目录/文件/行收藏/规则节点）；
+     * - 默认列表「收藏」（恒第一，不可移动）；
+     * - 只读共享集合（来源项目/旧订阅遗留外来集合）内的列表及其子分组；
+     * - 父容器不是可写列表容器（防御：树结构与存储父级不一致时不拖）。
+     */
+    private fun buildListDragPayload(): ListReorderDragPayload? {
+        if (filterText.isNotBlank()) return null
+        val node = selectionPath?.lastPathComponent as? DefaultMutableTreeNode ?: return null
+        val listNode = node.userObject as? BookmarkListNode ?: return null
+        if (listNode.info.name == Bookmark.DEFAULT_LIST_NAME) return null
+        val parentNode = node.parent as? DefaultMutableTreeNode ?: return null
+        val container = resolveListContainer(parentNode) ?: return null
+        if (container.scope != listNode.scope) return null
+        if (container.parentId != listNode.info.parentId) return null
+        return ListReorderDragPayload(listNode.scope, container.collectionId, listNode.info.id, listNode.info.parentId)
+    }
+
+    /**
+     * 解析拖拽载荷（非本树产生的 flavor 返回 null，避免误接受外部拖拽）
+     */
+    private fun extractListDragPayload(transferable: Transferable?): ListReorderDragPayload? {
+        if (transferable == null) return null
+        if (!transferable.isDataFlavorSupported(LIST_REORDER_FLAVOR)) return null
+        return runCatching { transferable.getTransferData(LIST_REORDER_FLAVOR) as? ListReorderDragPayload }
+            .onFailure { log.warn("FavoritesTree[列表拖动排序] 读取拖拽载荷失败", it) }
+            .getOrNull()
+    }
+
+    /**
+     * 校验拖放落点并换算成管理器可执行的同级重排目标（canImport / importData 共用，保证光标与执行一致）
+     *
+     * 允许的落点（直接采用 JTree DropMode.INSERT 自带的插入位置）：
+     * - 同一父级（同作用域 + 同共享集合 + 同分组）的兄弟列表之间的插入位置：childIndex 即插入下标；
+     * - 容器末尾（=兄弟数，作用域/集合容器由 JTree 的「父容器 + childCount」给出）→ 追加到末尾；
+     * 拒绝（返回 null → 禁止光标）：
+     * - 拖到非叶子分组正中（DropMode 的「放置到该节点上」childIndex=-1，想变成子分组）；
+     * - 跨父级/跨作用域/跨共享集合/只读来源项目集合/共享作用域根/规则匹配根/目录文件等非容器节点；
+     * - 落到分组内「收藏骨架子项」区域（childIndex 超出列表兄弟块）；顶级插到默认列表「收藏」之前；
+     * - 搜索过滤激活时整体禁用。
+     */
+    private fun resolveListDropTarget(support: TransferHandler.TransferSupport): ListDropTarget? {
+        if (!support.isDrop) return null
+        if (support.component !== this) return null
+        if (filterText.isNotBlank()) return null
+        val payload = extractListDragPayload(support.transferable) ?: return null
+        val dropLocation = support.dropLocation as? JTree.DropLocation ?: return null
+        val parentPath = dropLocation.path ?: return null
+        val parentNode = parentPath.lastPathComponent as? DefaultMutableTreeNode ?: return null
+        val childIndex = dropLocation.childIndex
+        // -1=落在节点正中（「放置到该节点上」）：不做「移动分组/变成子分组」语义，一律拒绝
+        if (childIndex < 0) return null
+        val container = resolveListContainer(parentNode) ?: return null
+        if (container.scope != payload.scope) return null
+        if (container.collectionId != payload.collectionId) return null
+        if (container.parentId != payload.parentId) return null
+        val listChildren = listChildNodes(parentNode)
+        if (listChildren.none { listInfoOf(it)?.id == payload.listId }) return null
+        // 落点必须落在「列表兄弟块」内（分组树构建时子分组恒在收藏骨架子项之前）：
+        // =兄弟数 表示追加到末尾；落到收藏骨架子项之间（收藏文件区）一律拒绝，避免插入线位置与结果错位
+        if (childIndex > listChildren.size) return null
+        val insertIndex = childIndex
+        // 默认列表「收藏」恒第一：顶级插到它前面（childIndex=0）的落点一律拒绝
+        if (container.parentId == ListInfo.ROOT_PARENT_ID && insertIndex == 0) return null
+        return ListDropTarget(payload.scope, payload.collectionId, payload.listId, container.parentId, insertIndex)
+    }
+
+    /**
+     * 解析树节点作为「列表兄弟容器」的上下文：
+     * - 项目/全局作用域根节点 → 顶级列表容器（parentId=""）；
+     * - 共享作用域下自己的（可写）集合节点 → 该集合的顶级列表容器（parentId=""）；
+     * - 分组节点（属于可写作用域/可写集合）→ 其子分组容器（parentId=分组 id）；
+     * 共享作用域根节点（其下是集合）、只读来源项目集合、规则匹配根、目录/文件等节点一律返回 null。
+     */
+    private fun resolveListContainer(node: DefaultMutableTreeNode): ListContainerContext? {
+        return when (val userObject = node.userObject) {
+            is ScopeNode -> {
+                if (userObject.scope == FavoriteScope.SHARED) {
+                    null
+                } else {
+                    ListContainerContext(userObject.scope, "", ListInfo.ROOT_PARENT_ID)
+                }
+            }
+
+            is SharedCollectionNode -> {
+                if (!userObject.mine || userObject.sourceProject) {
+                    null
+                } else {
+                    ListContainerContext(FavoriteScope.SHARED, userObject.collectionId, ListInfo.ROOT_PARENT_ID)
+                }
+            }
+
+            is BookmarkListNode -> {
+                if (userObject.scope == FavoriteScope.SHARED) {
+                    val collection = sharedCollectionNodeOf(node)
+                    if (collection == null || !collection.mine || collection.sourceProject) {
+                        null
+                    } else {
+                        ListContainerContext(FavoriteScope.SHARED, collection.collectionId, userObject.info.id)
+                    }
+                } else {
+                    ListContainerContext(userObject.scope, "", userObject.info.id)
+                }
+            }
+
+            else -> null
+        }
+    }
+
+    /**
+     * 沿父链找共享集合节点（共享作用域下判定列表归属/可写性）
+     */
+    private fun sharedCollectionNodeOf(node: DefaultMutableTreeNode): SharedCollectionNode? {
+        var cursor: DefaultMutableTreeNode? = node
+        while (cursor != null) {
+            (cursor.userObject as? SharedCollectionNode)?.let { return it }
+            cursor = cursor.parent as? DefaultMutableTreeNode
+        }
+        return null
+    }
+
+    /**
+     * 取节点的直接子列表节点（分组树构建时子分组恒在收藏骨架子项之前，兄弟块即前 N 个子节点）
+     */
+    private fun listChildNodes(node: DefaultMutableTreeNode): List<DefaultMutableTreeNode> {
+        val result = ArrayList<DefaultMutableTreeNode>()
+        for (child in node.children()) {
+            val childNode = child as? DefaultMutableTreeNode ?: continue
+            if (childNode.userObject is BookmarkListNode) result.add(childNode)
+        }
+        return result
+    }
+
+    /**
+     * 树节点 → 列表元信息（非列表节点返回 null）
+     */
+    private fun listInfoOf(node: DefaultMutableTreeNode): ListInfo? =
+        (node.userObject as? BookmarkListNode)?.info
+
+    /**
+     * 刷新树并重新选中被拖动的分组节点（拖动排序成功后调用）
+     *
+     * 刷新会整体重建模型，选中态需按 (作用域, 集合 id, 分组 id) 在新模型里重新定位；
+     * 共享作用域写操作还会经消息总线排队一次工具窗口刷新，本方法在 importData 里统一 invokeLater，
+     * 排在它之后执行，保证最终选中态落在最后一次重建的模型上。
+     */
+    private fun refreshAndSelectList(scope: FavoriteScope, collectionId: String, listId: String) {
+        refresh(filterText)
+        val root = (model as? DefaultTreeModel)?.root as? DefaultMutableTreeNode ?: return
+        val target = findListNode(root, scope, collectionId, listId)
+        if (target == null) {
+            log.warn(
+                "FavoritesTree[列表拖动排序] 刷新后未找到被拖动分组：" +
+                    "scope=${scope.name}（作用域） collectionId=$collectionId（共享集合 id） listId=$listId（分组 id）"
+            )
+            return
+        }
+        val path = TreePath(target.path)
+        makeVisible(path)
+        selectionPath = path
+        scrollPathToVisible(path)
+        log.info(
+            "FavoritesTree[列表拖动排序] 刷新后已选中被拖动分组：" +
+                "scope=${scope.name}（作用域） collectionId=$collectionId（共享集合 id） listId=$listId（分组 id）"
+        )
+    }
+
+    /**
+     * 在新树中按 (作用域, 共享集合 id, 分组 id) 定位列表节点
+     */
+    private fun findListNode(
+        node: DefaultMutableTreeNode,
+        scope: FavoriteScope,
+        collectionId: String,
+        listId: String
+    ): DefaultMutableTreeNode? {
+        val userObject = node.userObject
+        if (userObject is BookmarkListNode && userObject.scope == scope && userObject.info.id == listId) {
+            val sameCollection = scope != FavoriteScope.SHARED || collectionId.isBlank() ||
+                sharedCollectionNodeOf(node)?.collectionId == collectionId
+            if (sameCollection) return node
+        }
+        for (child in node.children()) {
+            val childNode = child as? DefaultMutableTreeNode ?: continue
+            findListNode(childNode, scope, collectionId, listId)?.let { return it }
+        }
+        return null
+    }
+
+    // ==================== 列表拖动排序（1.8.6） end ====================
 
     /**
      * 打开文件节点（编辑器打开，抢焦点；失败仅记日志）

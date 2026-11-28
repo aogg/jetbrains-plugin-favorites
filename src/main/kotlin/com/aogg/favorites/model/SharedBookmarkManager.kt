@@ -349,6 +349,14 @@ class SharedBookmarkManager(private val project: Project) : ScopedBookmarkManage
     }
 
     /**
+     * 同级重排分组顺序（1.8.6 树内拖动排序）：
+     * 只写自己的集合（[ownCollection]），外来/来源项目只读集合没有写入口，
+     * 树侧对只读集合整体禁用拖动与落点，这里再兜一层（id 不属于自己集合时内核返回 false）
+     */
+    override fun moveList(listId: String, targetParentId: String, targetIndex: Int): Boolean =
+        ownCollection().core.moveList(listId, targetParentId, targetIndex)
+
+    /**
      * 获取分组的完整层级路径（自己集合优先，未命中查旧订阅遗留集合，分组不存在时原样返回名称）
      */
     override fun fullPath(name: String): String {
@@ -546,6 +554,13 @@ internal class SharedCollectionManagerView(
      * 获取父分组的直接子分组
      */
     override fun childrenOf(parentId: String): List<ListInfo> = core.childrenOf(parentId)
+
+    /**
+     * 同级重排分组顺序（1.8.6 树内拖动排序：本视图对应单个集合，直接委托其内核；
+     * 只读集合的视图在树侧不会被用作拖动来源/落点）
+     */
+    override fun moveList(listId: String, targetParentId: String, targetIndex: Int): Boolean =
+        core.moveList(listId, targetParentId, targetIndex)
 
     /**
      * 获取分组完整层级路径

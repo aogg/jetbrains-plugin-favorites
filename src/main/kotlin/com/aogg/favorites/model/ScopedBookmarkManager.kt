@@ -97,6 +97,16 @@ interface ScopedBookmarkManager {
     fun childrenOf(parentId: String): List<ListInfo>
 
     /**
+     * 同级重排分组/列表顺序（1.8.6 树内拖动排序；只做同父级重排，默认列表恒第一）
+     *
+     * @param listId 被移动的分组 id
+     * @param targetParentId 目标父分组 id（必须等于该分组当前 parentId；""=顶级）
+     * @param targetIndex 插入下标（相对当前兄弟序列，=兄弟数 表示末尾；越界钳制）
+     * @return true=顺序已变化并已持久化；false=拒绝或顺序无变化
+     */
+    fun moveList(listId: String, targetParentId: String, targetIndex: Int): Boolean
+
+    /**
      * 获取分组的完整层级路径（如「父/子」；分组不存在时原样返回名称）
      */
     fun fullPath(name: String): String
