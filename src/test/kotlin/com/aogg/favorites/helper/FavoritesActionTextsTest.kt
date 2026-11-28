@@ -18,7 +18,7 @@ import org.junit.jupiter.api.function.ThrowingSupplier
  * - PLUGIN_SUFFIX 常量值 = `（Favorites）`（中文全角括号，不是 ASCII 括号）
  * - `of(base, true)`：原样返回 base，结果不含后缀
  * - `of(base, false)`：等于 `base + PLUGIN_SUFFIX`，且后缀只出现一次（不重复叠加）
- * - base 用 1.8.0 各入口的实际文案：添加收藏 / 添加助记收藏 / 收藏 / 收藏文件夹 / 收藏文件 /
+ * - base 用各菜单入口的实际文案：添加收藏 / 添加助记收藏 / 收藏（组标题）/
  *   跳转到收藏 [X]（X 覆盖 0、9、A、Z）/ 点击跳转（行号图标提示短名，纯透传）
  * - 边界：空串（true→空串；false→仅后缀：实现是裸字符串拼接，不做空串特判）、
  *   全空白串（不 trim）、已含后缀的 base（不去重，false 时再叠一层 → 见该用例注释，属潜在叠加点）
@@ -28,18 +28,16 @@ import org.junit.jupiter.api.function.ThrowingSupplier
 class FavoritesActionTextsTest {
 
     /**
-     * 1.8.0 各菜单入口实际使用的 base 文案（短名，是否加后缀由开关决定）
+     * 各菜单入口实际使用的 base 文案（短名，是否加后缀由开关决定）
      *
-     * 取值来源：AddAnonymousBookmarkAction / AddMnemonicBookmarkAction / AddFileFolderFavoriteAction /
-     * FavoritesActionGroup 的 BASE_TEXT，AddFileFolderFavoriteAction 的选中类型分支文案，
+     * 取值来源：AddAnonymousBookmarkAction / AddMnemonicBookmarkAction / FavoritesActionGroup 的 BASE_TEXT，
      * JumpToMnemonicBookmarkAction 的 `跳转到收藏 [X]`（X = 助记符 0-9 / A-Z），以及行号图标的「点击跳转」短名。
+     * 1.8.5 起「收藏文件夹」「收藏文件」随直捷动作删除，不再作为菜单文案出现。
      */
     private val baseTexts = listOf(
         "添加收藏", // AddAnonymousBookmarkAction / 原生 F11 接管转发项
         "添加助记收藏", // AddMnemonicBookmarkAction / 原生 Ctrl+F11 接管转发项
-        "收藏", // AddFileFolderFavoriteAction（混合多选）/ FavoritesActionGroup 组标题
-        "收藏文件夹", // AddFileFolderFavoriteAction（全选文件夹）
-        "收藏文件", // AddFileFolderFavoriteAction（全选文件）
+        "收藏", // FavoritesActionGroup 组标题
         "跳转到收藏 [1]", // JumpToMnemonicBookmarkAction（数字助记符）
         "跳转到收藏 [A]", // JumpToMnemonicBookmarkAction（字母助记符）
         "点击跳转" // 行号图标点击提示的短名（通用透传用例）

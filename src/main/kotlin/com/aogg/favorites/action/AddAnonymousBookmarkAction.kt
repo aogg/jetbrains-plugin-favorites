@@ -118,8 +118,9 @@ class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null
     /**
      * 处理项目窗口上下文（文件/文件夹收藏，支持多选批量）
      *
-     * internal：供 [AddFileFolderFavoriteAction]（收藏文件夹/收藏文件直捷动作）复用同一流程，
-     * 保证「收藏」与「添加匿名收藏」的文件上下文行为完全一致；本类既有入口行为不变。
+     * internal：文件/文件夹收藏的唯一实现——项目视图/编辑器标签页/导航栏右键的「添加收藏」由本类
+     * actionPerformed 调用；收藏树右键的「添加收藏」经动作 id Favorites.AddAnonymousBookmark 复用本流程
+     * （1.8.5 已删除「收藏文件夹/收藏文件」直捷动作，不再有第二个入口实现）。
      */
     internal fun handleProjectContext(project: Project, virtualFiles: Array<VirtualFile>, fixedScope: FavoriteScope?, anchor: Component? = null) {
         val locations = virtualFiles.map { AddActionSupport.locationOf(project, it, -1) }

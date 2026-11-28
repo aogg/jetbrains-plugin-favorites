@@ -619,8 +619,9 @@ class BookmarksTree(
         /** 本插件自己的「收藏」右键组 id（平台项目视图菜单里也有，子菜单中需排除避免自我嵌套） */
         private const val FAVORITES_ACTION_GROUP_ID = "Favorites.Group"
 
-        /** 「添加收藏」动作 id（项目视图/导航栏右键同款，收藏树文件/文件夹右键首项复用，三作用域通用） */
-        private const val ADD_FAVORITE_ACTION_ID = "Favorites.AddFavorite"
+        /** 「添加收藏」动作 id（项目视图/导航栏右键同款，收藏树文件/文件夹右键首项复用，三作用域通用；
+            1.8.5 起统一走「添加收藏」，原「收藏文件夹/收藏文件」直捷动作已删除） */
+        private const val ADD_FAVORITE_ACTION_ID = "Favorites.AddAnonymousBookmark"
 
         /**
          * 平台项目视图菜单中需排除的动作组 id（1.7.2）：
@@ -1939,9 +1940,9 @@ class BookmarksTree(
 
         // ////////////////  添加收藏：右键文件/文件夹首项入口（三作用域通用）  start  ////////
         // 目标=收藏文件/文件夹收藏/真实目录/懒加载未收藏真实子项时，复用平台注册的项目视图同款
-        // 动作（Favorites.AddFavorite）：弹「作用域+分组」选择（记住上次选择）、已收藏则切换移除，
-        // 目标经下方弹窗注入的 DataContext（VIRTUAL_FILE(_ARRAY)=右键节点）取得，与项目视图右键
-        // 行为/文案完全一致；项目/共享/全局三作用域下均可用。动作取不到时跳过该项，不影响其余菜单
+        // 动作（Favorites.AddAnonymousBookmark=「添加收藏」）：弹「作用域+分组」选择（记住上次选择）、
+        // 已收藏则切换移除，目标经下方弹窗注入的 DataContext（VIRTUAL_FILE(_ARRAY)=右键节点）取得，
+        // 与项目视图右键行为一致；项目/共享/全局三作用域下均可用。动作取不到时跳过该项，不影响其余菜单
         if (clickedTargetFile != null) {
             runCatching { ActionManager.getInstance().getAction(ADD_FAVORITE_ACTION_ID) }
                 .onFailure { log.warn("获取动作 $ADD_FAVORITE_ACTION_ID 失败（收藏树右键不显示添加收藏入口）", it) }
