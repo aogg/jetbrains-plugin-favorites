@@ -105,6 +105,19 @@ STAGE_SMOKE_RC=0
 STAGE_DRAG_RC=0
 STAGE_PERSIST_RC=0
 
+# 分阶段执行（--only env|install|smoke|drag|persist）时，把每个阶段的退出码落盘并在下次
+# 启动时读回：否则单独跑某一阶段生成的 report.md 会把「本轮没跑的阶段」显示成 0（假的通过）。
+STAGE_RC_FILE="$EVIDENCE_DIR/stage-rc.env"
+if [ -f "$STAGE_RC_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$STAGE_RC_FILE"
+fi
+
+stage_rc_save() {
+    printf 'STAGE_ENV_RC=%s\nSTAGE_INSTALL_RC=%s\nSTAGE_SMOKE_RC=%s\nSTAGE_DRAG_RC=%s\nSTAGE_PERSIST_RC=%s\n' \
+        "$STAGE_ENV_RC" "$STAGE_INSTALL_RC" "$STAGE_SMOKE_RC" "$STAGE_DRAG_RC" "$STAGE_PERSIST_RC" >"$STAGE_RC_FILE"
+}
+
 if want_stage "env"; then
     pk_log "---------- 阶段 1/5：环境自检 ----------"
     bash "$PK_ROOT/env_check.sh"
@@ -114,6 +127,7 @@ if want_stage "env"; then
         0|2) pk_log "环境自检通过（rc=${STAGE_ENV_RC}，2 表示有降级项）" ;;
         *) pk_err "环境自检存在阻塞项（rc=${STAGE_ENV_RC}）" ;;
     esac
+    stage_rc_save
 fi
 
 if want_stage "install"; then
@@ -124,6 +138,7 @@ if want_stage "install"; then
         bash "$PK_ROOT/tests/install.sh"
     fi
     STAGE_INSTALL_RC=$?
+    stage_rc_save
 fi
 
 if want_stage "smoke"; then
@@ -134,6 +149,7 @@ if want_stage "smoke"; then
         bash "$PK_ROOT/tests/smoke.sh"
     fi
     STAGE_SMOKE_RC=$?
+    stage_rc_save
 fi
 
 if want_stage "drag"; then
@@ -144,6 +160,7 @@ if want_stage "drag"; then
         bash "$PK_ROOT/tests/drag.sh"
     fi
     STAGE_DRAG_RC=$?
+    stage_rc_save
 fi
 
 if want_stage "persist"; then
@@ -154,6 +171,7 @@ if want_stage "persist"; then
         bash "$PK_ROOT/tests/persist.sh"
     fi
     STAGE_PERSIST_RC=$?
+    stage_rc_save
 fi
 # ////////////////  阶段执行  end  //////////////////
 
@@ -173,8 +191,9 @@ stage_rc = {
     'drag': sys.argv[9], 'persist': sys.argv[10],
 }
 
-cases = OrderedDict()      # case_id -> result
-details = {}               # case_id -> list of (result, name, detail)
+cases = OrderedDict()      # case_id -> result（同一用例多次跑，取最后一次）
+details = {}               # case_id -> OrderedDict(name -> (result, name, detail))，同名断言取最后一次
+details_order = {}         # case_id -> [name...] 保留首次出现顺序
 
 if os.path.isfile(tsv):
     with open(tsv, encoding='utf-8') as fh:
@@ -185,8 +204,15 @@ if os.path.isfile(tsv):
             typ, case, result, name, detail = parts[:5]
             if typ == 'case':
                 cases[case] = result
-            else:
-                details.setdefault(case, []).append((result, name, detail))
+                continue
+            # 分阶段/重跑会产生同名断言的多行历史，报告只保留最后一次结果，
+            # 否则一条旧 FAIL 会一直挂在原因列里，误导阅读。
+            bucket = details.setdefault(case, OrderedDict())
+            if name not in bucket:
+                details_order.setdefault(case, []).append(name)
+            bucket[name] = (result, name, detail)
+    for case, bucket in list(details.items()):
+        details[case] = [bucket[n] for n in details_order.get(case, [])]
 
 order = {'ENV': 0, 'INSTALL': 1, 'BM': 2, 'TREE': 3, 'DRAG': 4, 'PERSIST': 5}
 def sort_key(cid):

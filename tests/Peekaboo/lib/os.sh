@@ -67,19 +67,32 @@ os_frontmost() {
     os_applescript "tell application \"System Events\" to return name of first application process whose frontmost is true"
 }
 
+# 应用名比较（大小写不敏感）
+# 实测（gs-mac, PhpStorm 2026.3）：System Events 返回的进程名是 **[小写] `phpstorm`**，
+# 而 IDE_NAME 是 `PhpStorm`；此前直接 `[ "$cur" = "$app" ]` 恒为假，导致
+# os_assert_frontmost 一直返回 1，进而所有「动作前断言前台」的调用（GUI 安装、Alt+2 开
+# 工具窗口、粘贴文本、查找操作）都在第一步就直接 return 1 —— 表现为 INSTALL-01 GUI 路径
+# 空转 3 轮、INSTALL-04 打开工具窗口失败，但实际 IDE 一直就在前台。
+os_name_eq() {
+    local a b
+    a="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    b="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
+    [ "$a" = "$b" ]
+}
+
 # 断言目标应用在前台（不一致时尝试激活一次；仍不一致返回 1）
 os_assert_frontmost() {
     local app="${1:-$IDE_NAME}"
     local cur
     cur="$(os_frontmost)"
-    if [ "$cur" = "$app" ]; then
+    if os_name_eq "$cur" "$app"; then
         return 0
     fi
     pk_warn "前台应用为 [$cur]，尝试激活 [$app]"
     os_activate_app "$app" >/dev/null 2>&1 || true
     sleep_s 0.3
     cur="$(os_frontmost)"
-    [ "$cur" = "$app" ]
+    os_name_eq "$cur" "$app"
 }
 
 # 通用进程判断：是否有名为 <name> 的应用进程（走 pgrep -x，用于 Finder 之类）
@@ -301,9 +314,14 @@ os_quit_app() {
 }
 
 # 优雅退出 IDE：AppleScript quit → 等 pid 消失 → TERM → KILL
-# 用法：os_quit_ide [超时秒]
+# 用法：os_quit_ide [总超时秒]
+# 实测修订：2026.3 上 AppleScript quit 常常不返回（被启动期气泡/模态框拦住），
+# 原先会干等满 180s 才 TERM，每个用例多花约 3 分钟。现在只给 20s 优雅窗口（T_IDE_QUIT_GRACE），
+# 之后立即 TERM（再 20s 不消失则 KILL），总时长仍受参数上限约束。
 os_quit_ide() {
     local tmo="${1:-$T_IDE_START}"
+    local grace="${T_IDE_QUIT_GRACE:-20}"
+    if [ "$grace" -gt "$tmo" ]; then grace="$tmo"; fi
     local i pid_list
     if ! ide_running; then
         pk_log "IDE 未运行，无需退出"
@@ -313,7 +331,7 @@ os_quit_ide() {
     osascript -e "tell application id \"$IDE_BUNDLE_ID\" to quit" >/dev/null 2>&1 || \
         osascript -e "tell application \"$IDE_NAME\" to quit" >/dev/null 2>&1 || true
     i=0
-    while [ "$i" -lt "$tmo" ]; do
+    while [ "$i" -lt "$grace" ]; do
         if ! ide_running; then
             pk_log "IDE 已退出（${i}s）"
             return 0
@@ -321,7 +339,7 @@ os_quit_ide() {
         sleep 1
         i=$((i + 1))
     done
-    pk_warn "IDE 优雅退出超时，发送 SIGTERM"
+    pk_warn "IDE 优雅退出超时（${grace}s），发送 SIGTERM"
     pid_list="$(ide_pids)"
     [ -n "$pid_list" ] && kill -TERM $pid_list 2>/dev/null || true
     i=0
@@ -447,19 +465,32 @@ ide_restart() {
 
 # 打开收藏工具窗口：先 Alt+2（插件接管键位），失败再用查找操作动作 id
 # 依赖 lib/ax.sh 的 ax_wait_label（运行时解析）
+# 实测修订：
+#   ① Alt+2 是**切换**语义，工具窗口本来就开着时再按会把它关掉；必须先探测「项目收藏」根节点
+#      是否已可见，已可见直接返回，不能盲按。
+#   ② 探测标签必须用 RX_PROJECT_SCOPE（项目收藏），不能用 RX_FAVORITES —— 后者会命中主工具栏
+#      「项目: FavoritesE2E，菜单」（含 Favorites 字样），导致「以为打开成功、实际窗口是关的」。
 ide_open_tool_window() {
     if ! os_assert_frontmost "$IDE_NAME"; then
         return 1
     fi
+    local probe
+    probe="$(mktemp /tmp/pk-toolwin.XXXXXX)"
+    if pk_see "$probe" >/dev/null 2>&1 && ax_has_label "$probe" "$RX_PROJECT_SCOPE"; then
+        rm -f "$probe"
+        pk_log "收藏工具窗口已打开（跳过 Alt+2，避免切换成关闭）"
+        return 0
+    fi
+    rm -f "$probe"
     os_keycode 19 "option"     # 19 = 数字 2
     sleep_s "$T_SETTLE"
-    if ax_wait_label "$RX_FAVORITES" "$T_TREE_REFRESH"; then
+    if ax_wait_label "$RX_PROJECT_SCOPE" "$T_TREE_REFRESH"; then
         return 0
     fi
     pk_warn "Alt+2 未打开收藏工具窗口，改用查找操作动作 id"
     os_find_action "Favorites.ToggleBookmarksToolWindow" "切换书签工具窗口"
     sleep_s "$T_SETTLE"
-    ax_wait_label "$RX_FAVORITES" "$T_TREE_REFRESH"
+    ax_wait_label "$RX_PROJECT_SCOPE" "$T_TREE_REFRESH"
 }
 
 # 关闭并再打开一次收藏工具窗口（用于「隐藏时元素消失」断言）

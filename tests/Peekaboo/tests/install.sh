@@ -41,6 +41,15 @@ run_begin
 env_require_tools
 pk_log "install.sh 开始（run-id=$RUN_ID, case=${ONLY_CASE:-ALL}）"
 
+# 阶段级日志起点：INSTALL-05 要扫描「安装 + 重启」全程的日志增量。
+# 若沿用 case_begin 的瞬时 offset（用例刚开始、几乎不产生日志），切片恒为 0 行，
+# 「无插件异常」断言会变成空扫（假通过）。这里在阶段一开始就记下日志大小。
+STAGE_LOG_OFFSET=0
+if [ -f "$IDE_LOG" ]; then
+    STAGE_LOG_OFFSET="$(wc -c <"$IDE_LOG" 2>/dev/null | tr -d ' ')"
+fi
+STAGE_LOG_OFFSET="${STAGE_LOG_OFFSET:-0}"
+
 # ////////////////  公共辅助  start  //////////////////
 
 # 目标版本是否已安装（plugins/favorites/lib/instrumented-*-<版本>.jar）
@@ -351,6 +360,8 @@ case_install_04() {
 # ////////////////  INSTALL-05  start  //////////////////
 case_install_05() {
     case_begin "INSTALL-05"
+    # 用阶段级 offset（覆盖 INSTALL-01 安装 + INSTALL-02 重启），而不是本用例瞬时 offset
+    LOG_OFFSET="${STAGE_LOG_OFFSET:-0}"
     evidence_log_slice
     local slice="$CASE_DIR/idea-log-slice.txt"
     if [ ! -f "$slice" ]; then

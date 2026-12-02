@@ -41,26 +41,67 @@ pk_log "drag.sh 开始（run-id=$RUN_ID, case=${ONLY_CASE:-ALL}）"
 
 # seed：写入项目 favorites.xml（IDE 必须已关闭）
 # 列表顺序：收藏(默认) → B → A → C；拖 A 到 B 之前即为有效变更
+#
+# ⚠️ 格式必须用 IntelliJ XmlSerializer 的真实形态（bean 字段写成 <option name=.. value=..>），
+#    不能用「属性式」<BookmarkData type="LINE" .../>：属性式不会解析失败，但字段全空 →
+#    插件 toBookmark() 抛 No enum constant BookmarkType.（type=""），整份 state 初始化失败
+#    （idea.log: Cannot init component state (componentName=FavoritesBookmarks)），
+#    表现是收藏树只剩四个空根节点、计数全 0。实测见 2026-12-02 真机记录。
 seed_project_xml() {
     ensure_dir "$PROJ_IDEA_DIR"
-    cat >"$PROJ_XML" <<XML
+    cat >"$PROJ_XML" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <component name="FavoritesBookmarks">
   <option name="anonymousBookmarks">
     <list>
-      <BookmarkData id="seed-a-line" type="LINE" filePath="a.php" lineNumber="0" mnemonic="" description="" createdTime="1700000000000" listName="A" />
-      <BookmarkData id="seed-b-line" type="LINE" filePath="sub/b.php" lineNumber="0" mnemonic="" description="" createdTime="1700000000001" listName="B" />
+      <BookmarkData>
+        <option name="id" value="seed-a-line" />
+        <option name="type" value="LINE" />
+        <option name="filePath" value="a.php" />
+        <option name="lineNumber" value="0" />
+        <option name="mnemonic" value="" />
+        <option name="description" value="" />
+        <option name="createdTime" value="1700000000000" />
+        <option name="listName" value="A" />
+      </BookmarkData>
+      <BookmarkData>
+        <option name="id" value="seed-b-line" />
+        <option name="type" value="LINE" />
+        <option name="filePath" value="sub/b.php" />
+        <option name="lineNumber" value="0" />
+        <option name="mnemonic" value="" />
+        <option name="description" value="" />
+        <option name="createdTime" value="1700000000001" />
+        <option name="listName" value="B" />
+      </BookmarkData>
     </list>
-  </option>
-  <option name="mnemonicBookmarks">
-    <map />
   </option>
   <option name="lists">
     <list>
-      <ListData name="收藏" sortType="ADDED" id="list-default" parentId="" />
-      <ListData name="B" sortType="ADDED" id="list-b" parentId="" />
-      <ListData name="A" sortType="ADDED" id="list-a" parentId="" />
-      <ListData name="C" sortType="ADDED" id="list-c" parentId="" />
+      <ListData>
+        <option name="name" value="收藏" />
+        <option name="sortType" value="ADDED" />
+        <option name="id" value="list-default" />
+        <option name="parentId" value="" />
+      </ListData>
+      <ListData>
+        <option name="name" value="B" />
+        <option name="sortType" value="ADDED" />
+        <option name="id" value="list-b" />
+        <option name="parentId" value="" />
+      </ListData>
+      <ListData>
+        <option name="name" value="A" />
+        <option name="sortType" value="ADDED" />
+        <option name="id" value="list-a" />
+        <option name="parentId" value="" />
+      </ListData>
+      <ListData>
+        <option name="name" value="C" />
+        <option name="sortType" value="ADDED" />
+        <option name="id" value="list-c" />
+        <option name="parentId" value="" />
+      </ListData>
     </list>
   </option>
 </component>
@@ -110,6 +151,28 @@ line_h() { printf '%s' "$1" | cut -f7; }
 # 当前列表顺序（逗号分隔）
 current_order() {
     xml_list_order "$PROJ_XML" 2>/dev/null || true
+}
+
+# 触发 IDE「保存全部」并等待列表顺序落盘
+# 实测（gs-mac / PhpStorm 2026.3）：拖动排序只改内存顺序，`.idea/favorites.xml` 要等
+# Save All（Cmd+S）/ 项目关闭时才写盘；拖完立刻读 XML 恒为旧顺序，会把「已生效」误判成
+# 「拖拽未生效」。所以每次拖动后必须显式 Save All 再读顺序。
+# 用法：flush_state_and_wait <期望顺序> [超时秒]
+flush_state_and_wait() {
+    local expect="$1"
+    local tmo="${2:-$T_XML}"
+    local i=0 cur
+    os_assert_frontmost "$IDE_NAME" >/dev/null 2>&1 || true
+    os_keycode 1 "cmd"    # 1 = s → Cmd+S（Save All）
+    while [ "$i" -lt $((tmo * 2)) ]; do
+        cur="$(current_order)"
+        if [ -n "$expect" ] && [ "$cur" = "$expect" ]; then
+            return 0
+        fi
+        sleep_s "$T_POLL"
+        i=$((i + 1))
+    done
+    return 1
 }
 
 # 日志增量里是否有拖动排序记录
@@ -162,8 +225,8 @@ case_drag_01() {
     pk_see "$json" >/dev/null 2>&1 || true
     ax_dump "$json" >"$CASE_DIR/see-drag01-before.txt" 2>&1 || true
     local src dst
-    src="$(drag_node_line "$json" "A")"
-    dst="$(drag_node_line "$json" "B")"
+    src="$(drag_node_line "$json" "A")" || true
+    dst="$(drag_node_line "$json" "B")" || true
     if [ -z "$src" ] || [ -z "$dst" ]; then
         assert_skip "找到列表节点 A/B" "AX 中未解析到列表节点（工具窗口可能未展开），见 see-drag01-before.txt"
         evidence_screenshot "shot-drag01-blocked"
@@ -185,13 +248,17 @@ case_drag_01() {
         fi
         # 重新抓快照（坐标可能变化）
         pk_see "$json" >/dev/null 2>&1 || true
-        src="$(drag_node_line "$json" "A")"
-        dst="$(drag_node_line "$json" "B")"
+        src="$(drag_node_line "$json" "A")" || true
+        dst="$(drag_node_line "$json" "B")" || true
         [ -z "$src" ] && break
         [ -z "$dst" ] && break
         attempt=$((attempt + 1))
     done
 
+    # 拖动只改内存：先 Save All 落盘，再以 XML 顺序为准
+    if [ "$moved" -eq 1 ]; then
+        flush_state_and_wait "收藏,A,B,C" 15 || pk_warn "Save All 后仍未落到期望顺序: $(current_order)"
+    fi
     order_after="$(current_order)"
     evidence_note "拖拽后顺序: ${order_after}（日志命中=${moved}）"
     if [ "$moved" -eq 1 ]; then
@@ -236,8 +303,8 @@ case_drag_02() {
     local json="$CASE_DIR/see-drag02-before.json"
     pk_see "$json" >/dev/null 2>&1 || true
     local src dst
-    src="$(drag_node_line "$json" "A")"
-    dst="$(drag_node_line "$json" "C")"
+    src="$(drag_node_line "$json" "A")" || true
+    dst="$(drag_node_line "$json" "C")" || true
     if [ -z "$src" ] || [ -z "$dst" ]; then
         assert_skip "找到列表节点 A/C" "AX 中未解析到列表节点，见 see-drag02-before.json"
         case_end || true
@@ -256,13 +323,16 @@ case_drag_02() {
             break
         fi
         pk_see "$json" >/dev/null 2>&1 || true
-        src="$(drag_node_line "$json" "A")"
-        dst="$(drag_node_line "$json" "C")"
+        src="$(drag_node_line "$json" "A")" || true
+        dst="$(drag_node_line "$json" "C")" || true
         [ -z "$src" ] && break
         [ -z "$dst" ] && break
         attempt=$((attempt + 1))
     done
 
+    if [ "$moved" -eq 1 ]; then
+        flush_state_and_wait "收藏,B,C,A" 15 || flush_state_and_wait "收藏,C,B,A" 3 || pk_warn "Save All 后仍未落到期望顺序: $(current_order)"
+    fi
     local order_after
     order_after="$(current_order)"
     evidence_note "拖拽后顺序: ${order_after}（日志命中=${moved}）"

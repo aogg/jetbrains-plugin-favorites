@@ -36,8 +36,32 @@ def parse(path):
 
 
 def has_bookmark_attrs(attrs):
-    """判断节点属性是否描述一条收藏（filePath/type 为特征字段）"""
+    """判断节点字段是否描述一条收藏（filePath/type 为特征字段）"""
     return 'filePath' in attrs or 'type' in attrs
+
+
+def bean_fields(node):
+    """把 bean 节点归一成字段字典，兼容两种序列化形态：
+
+    A) 属性式（旧脚本的假设，实际**不是** IntelliJ XmlSerializer 的输出）：
+         <BookmarkData id="x" type="LINE" filePath="a.php" .../>
+    B) 子 option 式（**实测真实格式**，2026-12-02 用 IDE 自带 JBR 跑
+       com.intellij.util.xmlb.XmlSerializer 序列化同类 State 得到）：
+         <BookmarkData>
+           <option name="id" value="x"/>
+           <option name="type" value="LINE"/>
+           ...
+         </BookmarkData>
+
+    用属性式写 seed 不会报错但字段全空，插件读出来是 type=""，
+    启动时抛 `No enum constant com.aogg.favorites.model.BookmarkType.`，
+    收藏/列表全部丢失（树只剩四个空根节点）。所以解析与 seed 都必须按 B 写。
+    """
+    d = dict(node.attrib)
+    for c in list(node):
+        if c.tag == 'option' and c.get('name') is not None:
+            d[c.get('name')] = c.get('value', '')
+    return d
 
 
 def collect(root):
@@ -51,7 +75,7 @@ def collect(root):
     }
 
     def rec_entry(node, ctx, map_key):
-        a = node.attrib
+        a = bean_fields(node)
         out[ctx].append({
             'key': map_key or a.get('key') or '',
             'id': a.get('id') or '',
@@ -69,7 +93,7 @@ def collect(root):
         cname = tag if tag != 'option' else (node.get('name') or '')
         # 容器：收藏匿名列表
         if cname == 'anonymousBookmarks':
-            if has_bookmark_attrs(node.attrib):
+            if has_bookmark_attrs(bean_fields(node)):
                 rec_entry(node, 'anonymous', None)
                 return
             for c in list(node):
@@ -77,7 +101,7 @@ def collect(root):
             return
         # 容器：助记符映射
         if cname == 'mnemonicBookmarks':
-            if has_bookmark_attrs(node.attrib):
+            if has_bookmark_attrs(bean_fields(node)):
                 rec_entry(node, 'mnemonic', node.get('key'))
                 return
             for c in list(node):
@@ -86,12 +110,13 @@ def collect(root):
         # 容器：列表元信息
         if cname == 'lists':
             # <option name="lists"> 是容器（本身也带 name 属性，不能当成一条列表记录），必须继续下钻
-            if tag != 'option' and node.get('name') is not None:
+            f = bean_fields(node)
+            if tag != 'option' and f.get('name') is not None:
                 out['lists'].append({
-                    'name': node.get('name') or '',
-                    'sortType': node.get('sortType') or '',
-                    'id': node.get('id') or '',
-                    'parentId': node.get('parentId') or '',
+                    'name': f.get('name') or '',
+                    'sortType': f.get('sortType') or '',
+                    'id': f.get('id') or '',
+                    'parentId': f.get('parentId') or '',
                 })
                 return
             for c in list(node):
@@ -105,26 +130,27 @@ def collect(root):
         # 映射条目：<entry key="3"><value …/></entry>
         if tag == 'entry' and ctx == 'mnemonic':
             key = node.get('key')
-            if has_bookmark_attrs(node.attrib):
+            if has_bookmark_attrs(bean_fields(node)):
                 rec_entry(node, 'mnemonic', key)
             for c in list(node):
                 rec(c, 'mnemonic', key)
             return
         # 列表记录（ListData / 扁平 lists 子项）
         if ctx == 'lists':
-            if tag != 'option' and node.get('name') is not None:
+            f = bean_fields(node)
+            if tag != 'option' and f.get('name') is not None:
                 out['lists'].append({
-                    'name': node.get('name') or '',
-                    'sortType': node.get('sortType') or '',
-                    'id': node.get('id') or '',
-                    'parentId': node.get('parentId') or '',
+                    'name': f.get('name') or '',
+                    'sortType': f.get('sortType') or '',
+                    'id': f.get('id') or '',
+                    'parentId': f.get('parentId') or '',
                 })
                 return
             for c in list(node):
                 rec(c, 'lists', None)
             return
         # 收藏条目（BookmarkData / value / 扁平 anonymousBookmarks）
-        if ctx in ('anonymous', 'mnemonic') and tag != 'option' and has_bookmark_attrs(node.attrib):
+        if ctx in ('anonymous', 'mnemonic') and tag != 'option' and has_bookmark_attrs(bean_fields(node)):
             rec_entry(node, ctx, map_key)
             return
         for c in list(node):

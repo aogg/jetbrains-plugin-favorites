@@ -63,6 +63,7 @@ RESULTS_TSV="$EVIDENCE_DIR/results.tsv"
 
 # 超时与重试（单位：秒；PLAN 4.2 的默认值）
 T_IDE_START="${T_IDE_START:-180}"
+T_IDE_QUIT_GRACE="${T_IDE_QUIT_GRACE:-20}"   # 优雅退出只等这么久，超时立即 TERM（实测 quit 常常不返回）
 T_IDE_READY="${T_IDE_READY:-120}"
 T_TREE_REFRESH="${T_TREE_REFRESH:-15}"
 T_XML="${T_XML:-10}"
@@ -75,10 +76,14 @@ RETRY_MAX="${RETRY_MAX:-2}"           # 单步骤重试上限（≤2，即最多
 
 # 界面文案候选（中文优先，英文兜底；所有匹配都走正则集合，不硬编码单一语言）
 RX_FAVORITES="${RX_FAVORITES:-收藏|Favorites|收藏夹}"
-RX_PROJECT_SCOPE="${RX_PROJECT_SCOPE:-项目收藏|Project 收藏|项目}"
-RX_GLOBAL_SCOPE="${RX_GLOBAL_SCOPE:-全局收藏|Global}"
-RX_SHARED_SCOPE="${RX_SHARED_SCOPE:-共享收藏|Shared}"
-RX_RULES_ROOT="${RX_RULES_ROOT:-规则匹配|Rules? Match|规则}"
+# 实测修订：作用域根节点文案是「项目收藏 (N)」「规则匹配 (N 规则/M 条)」。
+# 早先 RX_PROJECT_SCOPE 含裸「项目」、RX_RULES_ROOT 含裸「规则」，会误命中主工具栏
+# 「项目: FavoritesE2E，菜单」和工具窗口按钮「新建规则」，导致根节点断言假通过、
+# 关闭工具窗口后的「节点消失」断言假失败。这里收紧为完整节点名。
+RX_PROJECT_SCOPE="${RX_PROJECT_SCOPE:-项目收藏|Project Favorites|Project 收藏}"
+RX_GLOBAL_SCOPE="${RX_GLOBAL_SCOPE:-全局收藏|Global Favorites|Global}"
+RX_SHARED_SCOPE="${RX_SHARED_SCOPE:-共享收藏|Shared Favorites|Shared}"
+RX_RULES_ROOT="${RX_RULES_ROOT:-规则匹配|Rules? Match|Rule Match}"
 RX_PLUGINS="${RX_PLUGINS:-插件|Plugins}"
 RX_SETTINGS="${RX_SETTINGS:-设置|Settings}"
 RX_OK="${RX_OK:-确定|OK|是|Yes|确认}"
@@ -185,8 +190,11 @@ retry_cmd() {
     done
 }
 
-# 解析待安装的插件 zip：显式 > artifacts/ > 仓库 distributions/ > build/distributions/ > ~/Downloads
+# 解析待安装的插件 zip：显式 > artifacts/ > 部署根 artifacts/ > 仓库 distributions/ > build/distributions/ > ~/Downloads
 # 结果写入全局变量 PLUGIN_ZIP，找不到时返回 1
+# 说明（实测修订）：gs-mac 上按 README/PLAN 的部署方式，zip 放在 ~/favorites-e2e/artifacts/
+# （即 PK_ROOT/../../artifacts，PK_ROOT=~/favorites-e2e/tests/Peekaboo），不是套件内的 artifacts/，
+# 因此两个位置都要找，否则 env_check 会在 ENV-02 误报「缺少待装 zip」。
 env_resolve_zip() {
     local candidate
     if [ -n "${PLUGIN_ZIP:-}" ] && [ -f "$PLUGIN_ZIP" ]; then
@@ -195,6 +203,7 @@ env_resolve_zip() {
     # artifacts/ 与仓库 distributions/ 都按版本号优先，避免拿到旧版本 zip
     for candidate in \
         "$ARTIFACTS_DIR/jetbrains-plugin-favorites-$PLUGIN_VERSION.zip" \
+        "$PK_ROOT/../../artifacts/jetbrains-plugin-favorites-$PLUGIN_VERSION.zip" \
         "$PK_ROOT/../../distributions/jetbrains-plugin-favorites-$PLUGIN_VERSION.zip" \
         "$PK_ROOT/../../build/distributions/jetbrains-plugin-favorites-$PLUGIN_VERSION.zip" \
         "$HOME/Downloads/jetbrains-plugin-favorites-$PLUGIN_VERSION.zip"
@@ -205,7 +214,7 @@ env_resolve_zip() {
         fi
     done
     # 再退回「目录里最新的任意版本 zip」（只在上面全部未命中时）
-    for candidate in "$ARTIFACTS_DIR" "$PK_ROOT/../../distributions" "$PK_ROOT/../../build/distributions" "$HOME/Downloads"; do
+    for candidate in "$ARTIFACTS_DIR" "$PK_ROOT/../../artifacts" "$PK_ROOT/../../distributions" "$PK_ROOT/../../build/distributions" "$HOME/Downloads"; do
         [ -d "$candidate" ] || continue
         local newest
         newest="$(ls -t "$candidate"/$PLUGIN_ZIP_GLOB 2>/dev/null | head -n 1 || true)"
