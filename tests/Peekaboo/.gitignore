@@ -1,0 +1,9 @@
+# 运行证据与构建缓存不入库（保留目录占位）
+evidence/*
+!evidence/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+
+# 本地临时产物
+*.log
+*.png
