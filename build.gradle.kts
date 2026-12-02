@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.aogg"
-version = "1.8.6"
+version = "1.8.7"
 
 repositories {
     mavenCentral()
@@ -28,7 +28,7 @@ tasks {
 
     patchPluginXml {
         sinceBuild.set("233")
-        untilBuild.set("262.*")
+        untilBuild.set("263.*")
     }
 
     signPlugin {

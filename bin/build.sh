@@ -54,8 +54,12 @@ done
 GRADLE_TASKS=()
 if [[ $DO_CLEAN -eq 1 ]]; then GRADLE_TASKS+=("clean"); fi
 if [[ $RUN_TEST -eq 1 ]]; then GRADLE_TASKS+=("test"); fi
-GRADLE_TASKS+=("${PASSTHROUGH[@]}")
-if [[ ${#GRADLE_TASKS[@]} -eq 0 ]]; then GRADLE_TASKS=("buildPlugin"); fi
+# 无透传参数时补 buildPlugin（原实现在 --clean 单独使用时会漏掉打包，这里按透传参数个数判断）
+if [[ ${#PASSTHROUGH[@]} -eq 0 ]]; then
+    GRADLE_TASKS+=("buildPlugin")
+else
+    GRADLE_TASKS+=("${PASSTHROUGH[@]}")
+fi
 
 # ---- gradlew 无执行权限时自动补（Windows checkout 后常见）----
 if [[ ! -x ./gradlew ]]; then
@@ -66,15 +70,27 @@ fi
 echo "[INFO] 执行: ./gradlew ${GRADLE_TASKS[*]}"
 ./gradlew "${GRADLE_TASKS[@]}"
 
-# ---- 构建成功：取 distributions/ 下最新的 zip（找不到再退回 build/distributions/）----
+# ---- 构建成功：优先取与项目 version 同名的 zip（避免误报旧版本产物），找不到再退回「最新 zip」----
+PROJECT_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts | head -n 1)"
 LATEST_ZIP=""
-for dir in distributions build/distributions; do
-    candidate="$(ls -t "$dir"/*.zip 2>/dev/null | head -n 1 || true)"
-    if [[ -n "$candidate" ]]; then
-        LATEST_ZIP="$candidate"
-        break
-    fi
-done
+if [[ -n "$PROJECT_VERSION" ]]; then
+    for dir in distributions build/distributions; do
+        candidate="$dir/jetbrains-plugin-favorites-$PROJECT_VERSION.zip"
+        if [[ -f "$candidate" ]]; then
+            LATEST_ZIP="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$LATEST_ZIP" ]]; then
+    for dir in distributions build/distributions; do
+        candidate="$(ls -t "$dir"/*.zip 2>/dev/null | head -n 1 || true)"
+        if [[ -n "$candidate" ]]; then
+            LATEST_ZIP="$candidate"
+            break
+        fi
+    done
+fi
 if [[ -z "$LATEST_ZIP" ]]; then
     echo "[错误] 未找到插件 zip（distributions/ 与 build/distributions/ 均为空）" >&2
     exit 1
