@@ -7,3 +7,7 @@ artifacts/*
 # 本地临时产物
 *.log
 *.png
+
+# 菜单/弹窗截图清单（2026-12-02）：只放行这一组「拍给人看」的界面截图，其余运行证据仍不入库
+!evidence/menus-*/
+!evidence/menus-*/*.png

@@ -420,3 +420,70 @@ bash run_in_terminal.sh --close-all                           # 关掉本流程�
 - GUI 安装的插件目录名是 **`jetbrains-plugin-favorites`**（zip 顶层目录名），
   文件系统兜底装的是 `favorites`；断言/清理都要两者都认（`lib/env.sh` 的 `ide_plugin_dir()`）。
 - 磁盘安装的插件每次启动会弹「无法更新插件：无法确定 Favorites 的安装来源」——属预期（非 Marketplace 安装）。
+
+---
+
+## 12. 右键菜单 / 添加收藏弹窗截图（capture_menus.sh，2026-12-02 新增）
+
+本套件原本只做「断言」，没有「拍给人看」的界面截图。`capture_menus.sh` 补这一块：
+把插件的各处右键菜单、添加收藏的两个弹窗、设置页、工具窗口逐个动作 → 截图 → 关闭菜单，
+产出固定文件名的一组 PNG + 清单，用来人工回看界面长什么样。
+
+### 12.1 用法（仍在 GUI 会话执行，不能由 SSH 直接跑）
+
+```bash
+ssh gs-mac && cd ~/favorites-e2e/tests/Peekaboo
+bash capture_menus.sh                    # 全部步骤（自动投递到 GUI 会话 Terminal 并等待）
+bash capture_menus.sh --only 03,04       # 只跑指定步骤（03 含 03b 子菜单、04 含 04b）
+bash capture_menus.sh --no-wait          # 投递后立刻返回
+bash capture_menus.sh --close-terminal   # 关掉本脚本开过的 Terminal 窗口（按窗口名 capture-menus 匹配）
+```
+
+产物：`~/favorites-e2e/screenshots/menus-<ts>/{01..10}.png` + `steps.tsv`；
+日志/退出码/完成标记是 `~/favorites-e2e/capture-menus-<ts>.{log,rc,done}`。
+
+步骤与文件（编号=文件名前缀）：
+
+| 编号 | 内容 |
+|---|---|
+| 01 | 编辑器正文右键 |
+| 02 | 行号区（gutter）右键 |
+| 03 / 03b | 编辑器标签页右键 / 展开「收藏 >」子菜单 |
+| 04 / 04b | Project 工具窗口文件右键 / 展开「收藏 >」子菜单 |
+| 05 | 底部导航栏（面包屑）右键 |
+| 06 | Favorites 树里收藏行条目右键 |
+| 07 | 「添加收藏」的「作用域+分组」弹窗（截完 Esc，不真的添加） |
+| 08 | 「添加助记收藏」的「选择助记符（项目收藏）」对话框（截完 Esc） |
+| 09 | 设置 → 工具 → Favorites 设置页 |
+| 10 | Favorites 工具窗口整体 |
+
+### 12.2 本轮实测踩到的坑（脚本里已处理）
+
+1. **必须在 GUI 会话的 Terminal 里跑**：SSH 进程没有 Screen Recording，`screencapture -x` 只得到壁纸；
+   同样命令放进 Terminal 后 `peekaboo permissions status --no-remote` 三项全 Granted。
+   脚本默认「自我投递」：生成 `.command` → `open -a Terminal` → 轮询 done 文件。
+2. **右键菜单文字不进 AX 树**：`peekaboo see --app PhpStorm` 只给主窗口，菜单是独立无标题窗口
+   （`--window-index 1/2` 也拿不到元素）。所以：
+   - 菜单本身用 `screencapture -x` 全屏截（包含菜单窗口）；
+   - 子菜单只能「先截图量出「收藏 >」行的像素位置 → `peekaboo move` hover → 再截」。
+     实测偏移（相对右键锚点）：标签页 `58,560`（锚点 812,108 → 870,668）；项目视图 `116,777`（380,193 → 496,970）。
+3. **截图要等菜单动画画完**：右键后 0.5s/0.9s 截到过「行高偏小、位置偏高」的中间态，
+   `PK_SNAP_DELAY` 默认已改成 **2.0s**。
+4. **左侧工具窗口按钮是切换语义**：对已打开的 Favorites 再点一次会关掉它，
+   所以脚本先按 AX（`项目收藏` / `项目结构树`）判断是否已可见，可见就不点。
+5. **设置页两个坑**：① `Cmd+,` 偶尔注入丢失（整轮跑时实测丢过一次），脚本最多补发 3 次；
+   ② 类别树会滚动，`工具` 在 788 / 488 / 433 都出现过，固定坐标会点到「任务 / 共享索引」。
+   脚本改成「按窗口标题挑设置窗口 → 设置搜索框输入 `Favorites` → 点结果节点」，失败才退固定坐标。
+6. **收藏树的「收藏节点」是行条目**：直接右键文件节点 a.php 只有
+   `添加收藏 / 跳转 / 新建列表 / 项目视图操作`；要先展开文件节点、右键 `1: <?php` 这条行条目，
+   才是 跳转 / 重命名别名… / 设置助记符 / 移动到列表 > / 删除收藏 的完整菜单。
+
+### 12.3 本轮结论（详见 `evidence/menus-20261202T123000Z/manifest.md`）
+
+- ✅ 标签页、项目视图的「收藏 >」都在菜单置底，子菜单只有「添加收藏」「添加助记收藏」（无旧项）；
+  行号区右键有一级「添加收藏（F3）」「添加助记收藏（⇧F3）」。
+- ⚠️ **编辑器正文右键在「隐藏原生书签界面」= 开时没有任何收藏入口**（既无「收藏 >」，也无一级两项）：
+  原生书签右键组被整组隐藏，而两条委托项正挂在该组里。行号区不受影响。
+- ❌ **底部导航栏右键没有「收藏 >」**：`plugin.xml` 已挂到 `NavbarPopupMenu`，
+  但 `FavoritesActionGroup.update()` 要求「编辑器上下文或选中文件集合非空」，
+  2026.3 导航栏 popup 里两者都解析不到 → 整组隐藏。

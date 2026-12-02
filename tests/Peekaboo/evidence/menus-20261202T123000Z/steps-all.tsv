@@ -1,0 +1,13 @@
+id	file	result	note
+01	01-editor-body-context-menu.png	ok	anchor=1116,295 size=726867 changed=yes
+02	02-editor-gutter-context-menu.png	ok	anchor=800,335 size=693000 changed=yes
+03	03-editor-tab-context-menu.png	ok	anchor=812,108 size=707039 changed=yes
+03b	03b-editor-tab-favorites-submenu.png	ok	hover=870,668 size=716551
+05	05-navbar-context-menu.png	ok	anchor=409,958 size=740210 changed=yes
+06	06-favorites-tree-context-menu.png	ok	anchor=429,373 size=715532 changed=yes (展开行条目后右键)
+10	10-toolwindow-overview.png	ok	size=674714 ax=命中「项目收藏」根节点
+04	04-project-view-context-menu.png	ok	anchor=380,193 size=738918 changed=yes
+04b	04b-project-view-favorites-submenu.png	ok	hover=496,970 size=748098
+07	07-add-scope-group-dialog.png	ok	size=672058 ax=命中作用域节点
+08	08-add-mnemonic-dialog.png	ok	size=692640 ax=未见「选择助记符」(see 抓的是主窗口，图里对话框正常)
+09	09-settings-favorites-page.png	ok	size=732625 attempts=1 ax=命中 Favorites 设置页
