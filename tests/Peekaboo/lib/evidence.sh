@@ -198,10 +198,22 @@ evidence_snapshot() {
     return 0
 }
 
-# 整屏截图（仅作辅助证据；Screen Recording 未授予时通常是壁纸，判定不依赖它）
+# 截图证据：
+#   - PK_SR=1（GUI 会话）→ 用 peekaboo 抓「IDE 窗口」截图（精确、可读，能看到 gutter/弹窗）；
+#   - PK_SR=0（SSH 会话）→ 退回 screencapture 整屏（通常是壁纸，仅留档，不作判定依据）。
+# 用法：evidence_screenshot <名称> [窗口范围: ide|screen]
 evidence_screenshot() {
     local name="$1"
+    local scope="${2:-ide}"
     [ -d "${CASE_DIR:-}" ] || return 0
+    if [ "${PK_SR:-0}" = "1" ]; then
+        if [ "$scope" = "screen" ]; then
+            screencapture -x "$CASE_DIR/$name.png" >/dev/null 2>&1 && return 0
+        elif pk_shot "$CASE_DIR/$name.png" >/dev/null 2>&1; then
+            return 0
+        fi
+        pk_warn "peekaboo 截图失败，退回 screencapture: $name"
+    fi
     screencapture -x "$CASE_DIR/$name.png" >/dev/null 2>&1 || pk_warn "screencapture 失败（不影响判定）"
 }
 

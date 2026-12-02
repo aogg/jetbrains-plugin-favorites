@@ -288,3 +288,135 @@ IntelliJ `XmlSerializer` 对 bean 字段写成**子 option**，不是属性：
   否则用例刚开始就取 offset，切片恒为 0 行、断言形同虚设。
 - `tests/smoke.sh`：去掉 `Cmd+Shift+O`/`Cmd+L` 的粘贴输入（会污染编辑器正文），
   改为「编辑器已是目标文件则直接用，否则双击项目树节点」+「`Cmd+Up` 后按 Down 逐行移动」。
+
+---
+
+## 10. 在 GUI 会话执行（获得屏幕录制 / 截图 / 元素级点击）
+
+### 10.1 为什么必须换执行位置
+
+上一轮（`20261202T0910Z`）所有命令都由 **SSH 进程**执行，`peekaboo permissions status` 显示
+`Screen Recording: 未授予`，于是截图是壁纸、`click --on <元素ID>` 失败、部分合成按键静默丢失。
+本轮实测：**把命令放进 GUI 登录会话的 Terminal 里执行，同一个 peekaboo 就能拿到屏幕录制**：
+
+```
+# 在 GUI 会话的 Terminal 里
+$ peekaboo permissions status --no-remote
+Source: local runtime
+Screen Recording (Required): Granted
+Accessibility (Required): Granted
+Event Synthesizing (Optional): Granted
+```
+
+同一时刻 SSH 侧看到的仍是：
+
+```
+$ peekaboo bridge status
+Selected: remote onDemand via .../daemon-*.sock (perm: SR=N AX=Y ES=Y)
+```
+
+即：**授权只给 GUI 会话里的进程**。SSH 起的 daemon 没有 SR，CLI 会自动回退到本地运行时
+（debug 日志 `rejected onDemand host ... missing Screen Recording`），但只要命令本身由 SSH 进程派生，
+本地运行时同样没有 SR。结论：**GUI 自动化必须通过 `open -a Terminal <script>.command` 触发**。
+
+### 10.2 用法
+
+```bash
+# SSH 侧触发（脚本内部用 open -a Terminal 拉起，然后轮询 done 文件）
+bash run_in_terminal.sh --only smoke --wait
+bash run_in_terminal.sh --case BM-01 --wait
+bash run_in_terminal.sh --only install --reinstall --wait     # 干净重装（先卸载再走 GUI 安装）
+bash run_in_terminal.sh --run-id 20261202T1200Z               # 固定 run-id，多阶段共用一份证据
+bash run_in_terminal.sh --close-all                           # 关掉本流程开过的 Terminal 窗口
+```
+
+固定产物（便于 SSH 侧轮询）：
+
+| 文件 | 内容 |
+|---|---|
+| `~/favorites-e2e/last-run.log` | 套件完整 stdout/stderr（首行 run-tag、末行退出码） |
+| `~/favorites-e2e/last-run.rc` | 套件退出码（0=无 FAIL） |
+| `~/favorites-e2e/last-run.done` | 完成标记（run-id / 起止时间 / 退出码） |
+
+启动器注入的环境变量：`PK_GUI_SESSION=1`、`PK_LOCAL_RUNTIME=1`、`PK_SR=1`、`PK_RUN_ID`、
+`PK_EVIDENCE_DIR`、`PK_FORCE_REINSTALL`。`lib/env.sh` 据此把 `PK_SR` 打开（截图可用），
+`lib/pk.sh` 据此给 `see/click/press/drag` 追加 `--no-remote`（强制本地运行时，避开无 SR 的 bridge）。
+
+### 10.3 两种模式的能力差异（实测定稿）
+
+| 能力 | SSH 进程（旧模式） | GUI 会话 Terminal（本轮） |
+|---|---|---|
+| AX 树读取 | ✅ | ✅ |
+| 坐标点击 / 拖拽 | ✅ | ✅ |
+| 键盘注入（AppleScript `key code`） | ⚠️ 时好时坏 | ⚠️ **仍不稳定**：`Cmd+A`/`Down` 有效，`Cmd+Shift+A`、`Ctrl+Alt+F11`、`Ctrl+Alt+Shift+F11` 无效 |
+| 元素级点击 `click --on` | ❌ | ✅（`focused_element.role` 可读，可断言 AXTextArea） |
+| 窗口截图 `see --path` | ❌（壁纸/失败） | ✅（能看到 gutter、弹窗、对话框） |
+| `peekaboo press` | ❌ 无效果 | ❌ 无效果（本轮实测连 `press Down` 都不动光标） |
+
+### 10.4 因此固化的「稳定动作入口」
+
+1. **聚焦编辑器**：`ide_focus_editor` —— 元素级点击编辑器 textField，再断言
+   `focused_element.role ∈ {AXTextArea, AXTextField}`；失败退回坐标点击。
+2. **定位行**：`ide_goto_line` —— `Cmd+Home` + `Down×(N-1)`，用状态栏「行:列」校验；
+   失败退回 `帮助 > 查找操作… → 转到行/列…`。
+3. **执行动作（收藏/安装插件）**：`os_find_action` —— **菜单栏 `帮助 > 查找操作…`**（不是 `Cmd+Shift+A`）
+   → `pbcopy` + `Cmd+V` 粘贴动作名 → `Down` 选中目标项 → `Enter`。
+   查找操作弹窗是轻量窗口，**不进 AX 树**，但会出现在 System Events 的 window 列表里（无名窗口），
+   用「窗口数 > 1」判断它是否存在。
+4. **弹窗/对话框确认**：`os_confirm_popup_enter` —— **只在确认有弹窗时才按 Enter**，
+   避免把回车写进编辑器正文（上一轮曾把 a.php 写成 `class AServicea`，已 Cmd+Z 还原）。
+5. **视觉证据**：`evidence_screenshot` 在 `PK_SR=1` 时走 `peekaboo see --path`（只截 IDE 窗口），
+   关键节点另外用 `screencapture` 截整屏（右键菜单等独立弹窗）。
+
+### 10.5 已知风险
+
+- 合成按键会偶发「漏掉修饰键」把普通字符打进编辑器（实测 `Cmd+Shift+A` → 编辑器出现 `a`）。
+  所有写操作类用例都要在结束后校验文件内容/行号，必要时 `Cmd+Z`。
+- 新建 Terminal 窗口会让 Terminal 变成前台应用；**每次按键前都要重新激活 IDE 并校验前台**
+  （`os_keycode` 已内置），中途 `screencapture` 也建议放在按键之间而非粘贴之前。
+
+---
+
+## 11. 第二轮实测（2026-12-02 11:00Z 起，GUI 会话执行）
+
+### 11.1 模型验证：换了执行位置，能力真的变了
+
+| 验证项 | 结果 |
+|---|---|
+| `peekaboo permissions status --no-remote`（Terminal 内） | SR / Accessibility / Event Synthesizing **全部 Granted** |
+| `peekaboo see --app PhpStorm --path x.png --json` | 成功，窗口截图 180~204KB，能看清 gutter、收藏树、弹窗 |
+| `peekaboo click --on <元素ID> --foreground` | 成功；`data.focused_element.role = AXTextArea`（可断言编辑器已聚焦） |
+| `peekaboo press <任意键>` | **仍然无效**（连 `press Down` 都不动光标），一律改用 AppleScript |
+| AppleScript `key code`（带 `tell process "phpstorm"`） | 方向键/Cmd+A/Cmd+S 有效；**⌃⌥F11、⌃⌥⇧F11、Cmd+Shift+A 无效** |
+
+结论：GUI 会话解决的是**截图与元素级点击**；**键盘注入的可靠性仍然不足**，
+所以所有「动作入口」必须走菜单/查找操作，键位只作第一尝试并必须验证结果。
+
+### 11.2 本轮验证到的可复现路径
+
+1. **GUI 安装插件（成功）**：
+   `帮助 > 查找操作…` → 粘贴 `从磁盘安装插件` → `Enter` → 文件对话框
+   → `Cmd+Shift+G` → 粘贴 zip 绝对路径 → `Enter` → `Enter`
+   → 「第三方插件声明」按 `Enter`（默认按钮=接受）→「PhpStorm 和插件更新」按 `Enter`（重启）
+   → 重启后插件出现在 `plugins/jetbrains-plugin-favorites`（注意：**不是** `plugins/favorites`）。
+   逐步截图见 `evidence/<run>/INSTALL-01/gui-aux/step-01..NN-*.png`。
+2. **添加行收藏（成功，但行号有风险）**：
+   元素级点击聚焦编辑器 → `Cmd+Home` + `Down×(N-1)` 定位（用状态栏 `行:列` 校验）
+   → 查找操作 `添加收藏` → 作用域选择弹窗 `Enter` → 成功提示 `Enter` → 徽标 `(N)` +1、`Cmd+S` 后 XML 出现对应 `lineNumber`。
+3. **删除收藏**：同一入口（切换语义），徽标 -1。
+
+### 11.3 仍然失败/未完成的点（必须记录，不要当 PASS）
+
+- **键入竞态（曾写脏 a.php）**：查找操作弹窗没拿到焦点时，粘贴的「添加收藏」会落进编辑器正文，
+  回车还会插入换行。本轮 a.php 被写脏一次（`class AService` 后出现「添加收藏」与断行），
+  已用磁盘还原 + 重启 IDE 复原。**修复方向**：`os_paste_text` 前必须验证「弹窗窗口存在且为最前窗口」，
+  并在用例结束时比对文件 sha256，异常即失败重跑。
+- **行号断言漂移**：BM-01 的「徽标 +1」通过，但 XML 里落到的行是 0 基 8 而不是 4 ——
+  就是上面键入竞态导致光标/内容被扰动。行号断言必须先保证文档未被修改。
+- **`peekaboo press` 依然无效**：不要再依赖它。
+
+### 11.4 环境侧结论
+
+- GUI 安装的插件目录名是 **`jetbrains-plugin-favorites`**（zip 顶层目录名），
+  文件系统兜底装的是 `favorites`；断言/清理都要两者都认（`lib/env.sh` 的 `ide_plugin_dir()`）。
+- 磁盘安装的插件每次启动会弹「无法更新插件：无法确定 Favorites 的安装来源」——属预期（非 Marketplace 安装）。

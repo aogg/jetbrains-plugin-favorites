@@ -38,6 +38,29 @@ IDE_BUNDLE_ID="${IDE_BUNDLE_ID:-com.jetbrains.PhpStorm}"
 IDE_CFG="${IDE_CFG:-$HOME/Library/Application Support/JetBrains/PhpStorm2026.3}"
 IDE_LOG="${IDE_LOG:-$HOME/Library/Logs/JetBrains/PhpStorm2026.3/idea.log}"
 IDE_PLUGINS_DIR="$IDE_CFG/plugins"
+# 插件安装目录名：文件系统兜底装成 plugins/favorites；GUI（从磁盘安装）装成 zip 顶层目录名
+# （实测 2026.3 上是 plugins/jetbrains-plugin-favorites）。两个名字都要认，否则断言会误判「未安装」。
+PLUGIN_DIR_NAMES="${PLUGIN_DIR_NAMES:-}"   # 留空则用 "${PLUGIN_NAME} jetbrains-plugin-favorites"
+
+# 返回实际存在的插件目录（都不存在时返回默认路径，供断言报错用）
+ide_plugin_dir() {
+    local n names
+    names="${PLUGIN_DIR_NAMES:-$PLUGIN_NAME jetbrains-plugin-favorites}"
+    for n in $names; do
+        if [ -d "$IDE_PLUGINS_DIR/$n" ]; then
+            printf '%s' "$IDE_PLUGINS_DIR/$n"
+            return 0
+        fi
+    done
+    printf '%s' "$IDE_PLUGINS_DIR/$PLUGIN_NAME"
+}
+
+# 返回已安装插件里的 instrumented jar（找不到输出空）
+ide_plugin_jar() {
+    local d
+    d="$(ide_plugin_dir)"
+    ls "$d"/lib/instrumented-*.jar 2>/dev/null | head -n 1
+}
 
 # 插件身份与版本（版本号必须与 build.gradle.kts / plugin.xml 一致，env_check.sh 会交叉校验）
 PLUGIN_ID="${PLUGIN_ID:-com.aogg.favorites}"
@@ -56,6 +79,20 @@ GLOBAL_XML="$IDE_CFG/options/favorites.global.xml"
 SHARED_XML="$IDE_CFG/options/favorites.shared.xml"
 SHARED_REFS_XML="$IDE_CFG/options/favorites.shared.refs.xml"
 
+# ////////////////  GUI 会话执行（2026-12-02 实测新增）  start  //////////////////
+# 背景：SSH 进程启动的 peekaboo 本地运行时拿不到 Screen Recording（TCC 只对 GUI 登录会话内的进程授权），
+#       表现为「截图是壁纸 / 元素级点击失败 / 部分合成按键不生效」。把命令放进 GUI 会话的 Terminal 后
+#       `peekaboo permissions status --no-remote` 三项权限全 Granted。
+# 约定：run_in_terminal.sh 生成启动器时注入 PK_GUI_SESSION=1 / PK_LOCAL_RUNTIME=1 / PK_SR=1；
+#       直接 SSH 跑（老方式）时三者默认 0，自动降级为「无截图 + 坐标点击」。
+PK_GUI_SESSION="${PK_GUI_SESSION:-0}"                    # 1=由 GUI 会话的 Terminal 执行
+PK_LOCAL_RUNTIME="${PK_LOCAL_RUNTIME:-$PK_GUI_SESSION}"  # 1=peekaboo 强制本地运行时（--no-remote）
+PK_SR="${PK_SR:-$PK_GUI_SESSION}"                        # 1=Screen Recording 可用（截图/元素点击）
+PK_SEE_SHOT="${PK_SEE_SHOT:-$PK_SR}"                     # 1=pk_see 顺带落窗口截图到用例证据目录
+PK_SEE_SHOT_MAX="${PK_SEE_SHOT_MAX:-12}"                 # 每个用例最多自动落多少张 see 截图
+PK_ACT_TIMEOUT="${PK_ACT_TIMEOUT:-20}"                   # 单个 AppleScript 动作（按键/菜单）超时
+# ////////////////  GUI 会话执行  end  //////////////////
+
 # 每次运行一个 run-id（UTC 时间戳）；可用 PK_RUN_ID / PK_EVIDENCE_DIR 覆盖以便复跑同一目录
 RUN_ID="${PK_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 EVIDENCE_DIR="${PK_EVIDENCE_DIR:-$EVIDENCE_ROOT/$RUN_ID}"
@@ -71,7 +108,7 @@ T_UI="${T_UI:-15}"
 T_DIALOG="${T_DIALOG:-3}"
 T_POLL="${T_POLL:-0.5}"               # 轮询间隔（PLAN 4.2：只允许 0.2~1s 稳定间隔，禁止裸 sleep 当等待）
 T_SETTLE="${T_SETTLE:-0.8}"           # 动作后稳定间隔（0.5~1s）
-PK_TIMEOUT="${PK_TIMEOUT:-60}"        # 单次 peekaboo 调用超时
+PK_TIMEOUT="${PK_TIMEOUT:-25}"        # 单次 peekaboo 调用超时（模态弹窗下 AX 会阻塞，超时不能太长）
 RETRY_MAX="${RETRY_MAX:-2}"           # 单步骤重试上限（≤2，即最多尝试 3 次）
 
 # 界面文案候选（中文优先，英文兜底；所有匹配都走正则集合，不硬编码单一语言）

@@ -269,11 +269,60 @@ ax_bottom_quarter() {
 
 # ////////////////  动作  start  //////////////////
 
-# 按标签坐标点击：<see.json> <label正则> [--double|--right|--modifiers m]
+# 取第一个匹配元素的 element id（元素 id 只在同一快照内有效）
+# 用法：ax_find_id <see.json> <label正则>
+ax_find_id() {
+    local json="$1"
+    local rx="$2"
+    ax_py find "$json" --label-regex "$rx" --limit 1 2>/dev/null | head -n 1 | cut -f1
+}
+
+# 当前快照里 focused_element 的 role（无焦点元素时输出空）
+# 用法：ax_focused_role <see.json>
+ax_focused_role() {
+    local json="$1"
+    [ -f "$json" ] || return 1
+    python3 - "$json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding='utf-8') as fh:
+    d = json.load(fh)
+fe = (d.get('data') or {}).get('focused_element') or {}
+print(fe.get('role') or '')
+PY
+}
+
+# 元素级点击（GUI 会话可用）：优先 `click --on <id>`，失败再退回坐标点击
+# 用法：ax_click_element <see.json> <label正则> [--double|--right]
+ax_click_element() {
+    local json="$1"
+    local rx="$2"
+    shift 2
+    local eid
+    eid="$(ax_find_id "$json" "$rx")"
+    if [ -n "$eid" ]; then
+        if pk_click_on "$eid" "$@"; then
+            return 0
+        fi
+        pk_warn "元素点击失败($eid)，退回坐标点击: $rx"
+    fi
+    ax_click_label "$json" "$rx" "$@"
+}
+
+# 按标签点击：<see.json> <label正则> [--double|--right|--modifiers m]
+# 实测修订（2026-12-02）：GUI 会话里元素级点击可用，优先 `click --on`（不受窗口位移/AX bounds 误差影响）；
+# 不可用（SSH 无 SR）时自动退回坐标点击（bounds 中心）。
 ax_click_label() {
     local json="$1"
     local rx="$2"
     shift 2
+    if [ "${PK_SR:-0}" = "1" ]; then
+        local eid
+        eid="$(ax_find_id "$json" "$rx")"
+        if [ -n "$eid" ] && pk_click_on "$eid" "$@"; then
+            return 0
+        fi
+        [ -n "$eid" ] && pk_warn "元素点击失败($eid)，退回坐标点击: $rx"
+    fi
     local coord
     coord="$(ax_center "$json" "$rx" 2>/dev/null)" || {
         pk_warn "AX 中未找到可点击元素: $rx"

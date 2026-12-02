@@ -137,16 +137,58 @@ os_keystroke() {
 
 # 发送物理键（key code），mods 形如 "cmd,shift"
 # 常用键码：return=36 enter=76 tab=48 esc=53 delete=51 fwddelete=117 f2=120 f11=103 f12=111 up=126 down=125 left=123 right=124
+#
+# 实测修订（2026-12-02，GUI 会话）：
+#   ① 必须写成 `tell process "phpstorm" to key code ...`：裸 `tell application "System Events" to key code`
+#      在本机经常落到 Terminal / 前台窗口，按键静默丢失（表现为「Cmd+Up 不动光标」）。
+#   ② 每次按键前先激活 IDE 并校验前台，避免 Terminal 抢回焦点后键事件打空。
+#   ③ 事件投递有偶发丢失，动作后由调用方用 AX（光标行号/条数）验证，这里只负责投递并重试一次。
 os_keycode() {
     local code="$1"
     local mods="${2:-}"
-    local using
+    local using app n rc
+    app="${IDE_PROC_NAME:-phpstorm}"
     using="$(as_mods "$mods")"
-    if [ -n "$using" ]; then
-        os_applescript "tell application \"System Events\" to key code $code using {$using}" >/dev/null 2>&1
-    else
-        os_applescript "tell application \"System Events\" to key code $code" >/dev/null 2>&1
+    n=0
+    while [ "$n" -lt 2 ]; do
+        n=$((n + 1))
+        # 轻量激活：只发 set frontmost（不做前台查询，避免模态弹窗下 osascript 长时间阻塞）
+        osascript -e "tell application \"System Events\" to tell process \"$(as_quote "$app")\" to set frontmost to true" >/dev/null 2>&1 || true
+        sleep_s 0.12
+        if [ -n "$using" ]; then
+            with_timeout "$PK_ACT_TIMEOUT" osascript -e "tell application \"System Events\" to tell process \"$(as_quote "$app")\" to key code $code using {$using}" >/dev/null 2>&1
+        else
+            with_timeout "$PK_ACT_TIMEOUT" osascript -e "tell application \"System Events\" to tell process \"$(as_quote "$app")\" to key code $code" >/dev/null 2>&1
+        fi
+        rc=$?
+        [ "$rc" -eq 0 ] && break
+        sleep_s 0.2
+    done
+    sleep_s 0.12
+    return "$rc"
+}
+
+# 发送单个按键（return / esc 等常用键的语义封装）
+os_press_enter() { os_keycode 36 ""; }
+os_press_esc() { os_keycode 53 ""; }
+
+# 激活 IDE 并确认它真的在前台（大小写不敏感；失败时用 open -a 兜底）
+# 返回 0=已在前台；1=仍不在前台
+os_activate_ide() {
+    local app cur
+    app="${IDE_PROC_NAME:-phpstorm}"
+    if os_process_exists "$IDE_NAME" 2>/dev/null || ide_running; then
+        osascript -e "tell application \"System Events\" to tell process \"$app\" to set frontmost to true" >/dev/null 2>&1 || true
     fi
+    sleep_s 0.18
+    cur="$(os_frontmost)"
+    os_name_eq "$cur" "$IDE_NAME" && return 0
+    os_name_eq "$cur" "$app" && return 0
+    # 兜底：open -a 激活（会抢前台，但只在 set frontmost 无效时用）
+    open -a "$IDE_APP" >/dev/null 2>&1 || true
+    sleep_s 0.3
+    cur="$(os_frontmost)"
+    os_name_eq "$cur" "$IDE_NAME"
 }
 
 # 写入剪贴板（中文无法 keystroke，只能 pbcopy + Cmd+V）
@@ -389,26 +431,91 @@ os_hide_all_tool_windows() {
     return 0
 }
 
-# 通过「查找操作」执行动作（先清空，再粘贴文本，再回车）
-# 用法：os_find_action "Hide All Tool Windows" [候选2] [候选3]
+# 通过「查找操作」执行动作
+#
+# 实测修订（2026-12-02，GUI 会话）：
+#   ① 合成 Cmd+Shift+A **打不开** 查找操作（本轮实测：键事件被当成普通字符落进编辑器，
+#      把 a.php 第 4 行写成 `class AServicea`，已用 Cmd+Z 还原）；改为走菜单栏
+#      「帮助 > 查找操作…」（System Events 菜单点击稳定可用）。
+#   ② 查找操作是轻量弹窗，不进 AX 树、也不进 window list，只能靠「粘贴文本 + 截图」确认；
+#      因此这里只负责投递，是否命中由调用方用结果（弹窗/条数/截图）判断。
+#   ③ 弹窗里第一行常被模糊匹配的无关项（如「西文」）占据，用 --down 指定需要按几次 Down。
+#
+# 用法：os_find_action <查询文本> [--down N] [--enter] [--no-enter]
+#   默认：粘贴后按 Down 0 次、Enter 1 次（=执行高亮项）
 os_find_action() {
-    if ! os_assert_frontmost "$IDE_NAME"; then
+    local query="" downs=0 do_enter=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --down) downs="$2"; shift 2 ;;
+            --enter) do_enter=1; shift ;;
+            --no-enter) do_enter=0; shift ;;
+            *) query="$1"; shift ;;
+        esac
+    done
+    if [ -z "$query" ]; then
+        pk_err "os_find_action 需要查询文本"
+        return 2
+    fi
+    os_open_find_action || return 1
+    # 确认弹窗真的出现了（System Events 的窗口数 > 1）；否则回车会落进编辑器正文
+    local _n _t=0
+    while [ "$_t" -lt 12 ]; do
+        _n="$(osascript -e "tell application \"System Events\" to tell process \"${IDE_PROC_NAME:-phpstorm}\" to return count of windows" 2>/dev/null)"
+        case "$_n" in ''|*[!0-9]*) _n=1 ;; esac
+        [ "$_n" -gt 1 ] && break
+        sleep_s 0.3
+        _t=$((_t + 1))
+    done
+    if [ "${_n:-1}" -le 1 ]; then
+        pk_err "查找操作弹窗未出现（窗口数=${_n:-1}）"
         return 1
     fi
-    os_keycode 0 "cmd,shift"   # Cmd+Shift+A = Find Action
     sleep_s 0.4
     os_clear_field
-    local cand
-    for cand in "$@"; do
-        [ -z "$cand" ] && continue
-        os_paste_text "$cand"
-        sleep_s 0.5
+    os_paste_text "$query" || return 1
+    sleep_s 0.7
+    local i=0
+    while [ "$i" -lt "$downs" ]; do
+        os_keycode 125 ""      # Down
+        sleep_s 0.2
+        i=$((i + 1))
+    done
+    if [ "$do_enter" -eq 1 ]; then
         os_keycode 36 ""       # Return
         sleep_s "$T_SETTLE"
+    fi
+    return 0
+}
+
+# 打开「查找操作」弹窗（菜单路径：帮助 > 查找操作…；英文界面 Help > Find Action…）
+os_open_find_action() {
+    os_activate_ide >/dev/null 2>&1 || true
+    if os_menu_click "帮助 > 查找操作…" "$IDE_NAME" >/dev/null 2>&1; then
         return 0
+    fi
+    if os_menu_click "Help > Find Action..." "$IDE_NAME" >/dev/null 2>&1; then
+        return 0
+    fi
+    pk_err "无法打开查找操作（菜单 帮助 > 查找操作… 不存在？）"
+    return 1
+}
+
+# 查找操作弹窗里粘贴并执行（不做 Down，直接用返回键；Down 次数由调用方决定）
+# 用法：os_find_action_run <查询文本> [down次数] [额外Enter次数]
+os_find_action_run() {
+    local query="$1"
+    local downs="${2:-0}"
+    local enters="${3:-1}"
+    local i
+    os_find_action "$query" --down "$downs" --no-enter || return 1
+    i=0
+    while [ "$i" -lt "$enters" ]; do
+        os_keycode 36 ""
+        sleep_s "$T_SETTLE"
+        i=$((i + 1))
     done
-    pk_err "os_find_action 未提供候选动作名"
-    return 2
+    return 0
 }
 
 # 工具窗口是否可见（用窗口列表 + AX 文案粗判；具体节点断言交给 lib/ax.sh）
@@ -487,8 +594,8 @@ ide_open_tool_window() {
     if ax_wait_label "$RX_PROJECT_SCOPE" "$T_TREE_REFRESH"; then
         return 0
     fi
-    pk_warn "Alt+2 未打开收藏工具窗口，改用查找操作动作 id"
-    os_find_action "Favorites.ToggleBookmarksToolWindow" "切换书签工具窗口"
+    pk_warn "Alt+2 未打开收藏工具窗口，改用查找操作动作名"
+    os_find_action "显示/隐藏收藏工具窗口"
     sleep_s "$T_SETTLE"
     ax_wait_label "$RX_PROJECT_SCOPE" "$T_TREE_REFRESH"
 }

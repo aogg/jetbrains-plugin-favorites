@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# tests/smoke.sh —— P0 冒烟：BM-01/02/03 + TREE-01 + TREE-06 + PERSIST-01
-# 断言全部落在 .idea/favorites.xml（语义）、AX 文本（工具窗口/状态栏）与 idea.log 上；
-# 不使用截图判定（Screen Recording 未授予）。
+# tests/smoke.sh —— P0 冒烟：BM-01/02/03 + TREE-01 + TREE-06 + PERSIST-01 + HIDE-01
+#
+# 2026-12-02 重大修订（GUI 会话执行 + 截图 + 元素点击）：
+#   ① 全部动作改由 `lib/ide.sh` 的稳定入口驱动：
+#      - 聚焦编辑器：元素级点击（`peekaboo click --on`）+ focused_element.role 校验；
+#      - 定位行：Cmd+Home + Down×n（每步用状态栏 "行:列" 校验），失败退回查找操作「转到行」；
+#      - 收藏动作：先试 Ctrl+Alt+F11（AppleScript key code 103），无效则走
+#        菜单 帮助 > 查找操作… → 粘贴「添加收藏」→ Down → Enter（实测唯一稳定入口）；
+#        作用域选择弹窗与成功提示都用「确认有弹窗才回车」处理，避免回车写进代码正文。
+#   ② 判定依据：收藏树徽标 (N) 为主、`.idea/favorites.xml`（Cmd+S 后）为辅；截图作视觉证据。
+#   ③ BM-03 助记符：走查找操作「添加助记收藏」→ 作用域选择 → 助记符对话框选 3。
+#
 # 用法：bash tests/smoke.sh [--case BM-01]
 # 前置：IDE 已安装 1.8.7 插件并打开 FavoritesE2E 项目（INSTALL 阶段完成）。
 
-set -euo pipefail
+set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PK_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -18,12 +27,13 @@ PK_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$PK_ROOT/lib/xml.sh"
 . "$PK_ROOT/lib/assert.sh"
 . "$PK_ROOT/lib/evidence.sh"
+. "$PK_ROOT/lib/ide.sh"
 
 ONLY_CASE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --case) ONLY_CASE="$2"; shift 2 ;;
-        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) pk_warn "忽略未知参数: $1"; shift ;;
     esac
 done
@@ -34,37 +44,68 @@ want_case() {
 
 run_begin
 env_require_tools
-pk_log "smoke.sh 开始（run-id=$RUN_ID, case=${ONLY_CASE:-ALL}）"
+pk_log "smoke.sh 开始（run-id=$RUN_ID, case=${ONLY_CASE:-ALL}, GUI_SESSION=${PK_GUI_SESSION}, SR=${PK_SR}）"
 
 # ////////////////  公共辅助  start  //////////////////
 
-# 确保 IDE 在运行且已就绪（冒烟用例不自建项目，只在 IDE 未开时启动）
 ensure_ide_ready() {
+    local rc=0
     if ide_running; then
-        ide_wait_ready "$T_IDE_READY"
-        return $?
+        ide_wait_ready "$T_IDE_READY" || rc=$?
+    else
+        ide_start "$PROJ" || return 1
+        os_dismiss_blocking_dialogs 3
     fi
-    ide_start "$PROJ" || return 1
-    os_dismiss_blocking_dialogs 3
-    return 0
+    # 清掉上一用例可能残留的查找操作/对话框（模态窗口会让后续 AX 调用长时间阻塞）
+    os_close_popups 4 >/dev/null 2>&1 || true
+    return $rc
 }
 
-# 打开文件（实测修订，务必不要用「Cmd+Shift+O + 粘贴文件名 + 回车」）：
-#   真机上合成按键打开 Search Everywhere / Go to File 时，弹窗内的搜索框拿不到焦点，
-#   粘贴内容会直接落进**编辑器正文**，把 a.php 改烂（本轮实测污染过一次 a.php，
-#   正文里出现了 "a.php"、"Install Plugin from Disk" 等残留行）。
-# 现在的做法：先看编辑器是否已经是目标文件；不是再双击项目树里的节点，全程不输入文本。
+# 抓一次 AX 快照并读徽标（工具窗口必须已打开）
+smoke_read_badge() {
+    local tmp
+    tmp="$(mktemp /tmp/pk-badge-read.XXXXXX)"
+    if pk_see "$tmp" >/dev/null 2>&1; then
+        ide_badge_count "$tmp" "$RX_PROJECT_SCOPE"
+    fi
+    rm -f "$tmp"
+}
+
+# 抓一次 AX 快照并读状态栏行号
+smoke_read_row() {
+    local tmp
+    tmp="$(mktemp /tmp/pk-row.XXXXXX)"
+    pk_see "$tmp" >/dev/null 2>&1 || true
+    ide_status_row "$tmp"
+    rm -f "$tmp"
+}
+
+# 确保编辑器里是目标文件：先看 AX 编辑器元素标签；不是则双击项目树节点打开
 # 用法：smoke_open_file "a.php"
 smoke_open_file() {
     local name="$1"
-    os_assert_frontmost "$IDE_NAME" >/dev/null 2>&1 || true
-    local tmp="$CASE_DIR/see-open-file.json"
-    pk_see "$tmp" >/dev/null 2>&1 || true
-    if ax_find "$tmp" --role textfield --label-regex "$name" >/dev/null 2>&1; then
-        return 0
+    local tmp coord lab
+    tmp="$(mktemp /tmp/pk-openfile.XXXXXX)"
+    os_activate_ide >/dev/null 2>&1 || true
+    if pk_see "$tmp" >/dev/null 2>&1; then
+        lab="$(python3 - "$tmp" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding='utf-8') as fh:
+    d = json.load(fh)
+for e in (d.get('data') or {}).get('ui_elements') or []:
+    if str(e.get('role') or '') == 'textField' and '编辑器' in str(e.get('label') or ''):
+        print(e.get('label') or '')
+        break
+PY
+)"
+        case "$lab" in
+            *"$name"*)
+                rm -f "$tmp"
+                return 0
+                ;;
+        esac
     fi
-    # 回退：在项目树里双击文件节点（AX 树节点可读，坐标点击）
-    local coord
+    # 回退：双击项目树里的文件节点（限定树列区间，避免命中工具栏「运行 a.php」）
     coord="$(python3 - "$tmp" "$name" <<'AXPN'
 import json
 import sys
@@ -79,41 +120,29 @@ for e in els:
     y = b.get('y', 0)
     w = b.get('width', 0)
     h = b.get('height', 0)
-    if lab.strip() == name and role == 'other' and 300 <= x <= 770 and y > 120:
+    if lab.strip() == name and role == 'other' and 300 <= x <= 770 and y > 150:
         print('%d,%d' % (x + w // 2, y + h // 2))
         break
 AXPN
 )"
+    rm -f "$tmp"
     if [ -n "$coord" ]; then
         pk_click_at "${coord%,*}" "${coord#*,}" --double >/dev/null 2>&1 || true
         sleep_s 1.0
-        os_assert_frontmost "$IDE_NAME" >/dev/null 2>&1 || true
         return 0
     fi
     return 1
 }
 
-# 跳转到指定行（实测修订：不要用「Cmd+L + 粘贴行号 + 回车」，理由同 smoke_open_file）。
-# 改用纯键盘导航：Cmd+Up（移到文件开头）→ Down × (line-1)，不产生任何文本输入。
-# 用法：smoke_goto_line 5
-smoke_goto_line() {
-    local line="$1"
-    os_assert_frontmost "$IDE_NAME" >/dev/null 2>&1 || true
-    os_keycode 126 "cmd"        # 126 = Up；Cmd+Up = Move Caret to Text Start
-    sleep_s 0.4
-    local i=1
-    while [ "$i" -lt "$line" ]; do
-        os_keycode 125 ""       # 125 = Down
-        sleep_s 0.06
-        i=$((i + 1))
-    done
-    sleep_s 0.4
+# 保存（触发持久化）：IntelliJ 的 PersistentStateComponent 只在 Save All / 关项目时落盘
+smoke_save_all() {
+    os_activate_ide >/dev/null 2>&1 || true
+    os_keycode 1 "cmd"     # 1 = s
+    sleep_s 1.2
 }
 
 # 取指定文件路径的收藏行号（0 基；多行用空格分隔）
-# xml_entries 列序（实测）：$1=序号 $2=anonymous|mnemonic $3=key $4=type $5=filePath
-#                          $6=lineNumber $7=mnemonic $8=listName $9=description
-# 用法：bookmark_lines <xml> <路径片段>
+# xml_entries 列序：$1=序号 $2=anonymous|mnemonic $3=key $4=type $5=filePath $6=lineNumber $7=mnemonic $8=listName
 bookmark_lines() {
     local xml="$1"
     local needle="$2"
@@ -121,50 +150,11 @@ bookmark_lines() {
     xml_entries "$xml" 2>/dev/null | awk -F'\t' -v f="$needle" 'index($5, f) > 0 { printf "%s ", $6 }'
 }
 
-# 取指定助记符的收藏（输出整行）
-# 用法：mnemonic_entry <xml> <助记符>
 mnemonic_entry() {
     local xml="$1"
     local m="$2"
     [ -f "$xml" ] || return 0
     xml_entries "$xml" 2>/dev/null | awk -F'\t' -v m="$m" '$2 == "mnemonic" && $3 == m { print }'
-}
-
-# 等待收藏条数达标（IDE 落盘延迟）
-# 用法：wait_bookmark_count <期望>
-wait_bookmark_count() {
-    xml_wait_count "$PROJ_XML" "$1" "${2:-$T_XML}"
-}
-
-# 确保收藏工具窗口打开（Alt+2）
-ensure_tool_window() {
-    os_assert_frontmost "$IDE_NAME" >/dev/null 2>&1 || true
-    pk_see "$CASE_DIR/see-pre.json" >/dev/null 2>&1 || true
-    if ax_has_label "$CASE_DIR/see-pre.json" "$RX_PROJECT_SCOPE"; then
-        return 0
-    fi
-    ide_open_tool_window
-}
-
-# 发送「添加/移除收藏」键位（插件默认 ctrl+alt+f11，原生 F11 已被插件接管）。
-# 实测（gs-mac / PhpStorm 2026.3）：
-#   - 裸 F11 被 macOS「显示桌面」占用（按下后窗口被隐藏，需再按一次 F11 才恢复）；
-#   - ctrl+alt+f11 通过 peekaboo press 下发返回 success=true，但插件动作未执行（XML/AX 无任何变化）；
-#   - 编辑器右键菜单 / 搜索弹窗（Search Everywhere）的菜单项与结果项不进 AX 树，无法按文案定位。
-# 因此本函数只负责「下发」，是否生效一律由调用方用 XML 计数验证；无效果判 BLOCKED，不伪造 PASS。
-send_toggle_bookmark() {
-    if ! pk_press "ctrl+alt+f11"; then
-        pk_warn "peekaboo press 失败，改用 AppleScript key code 103(ctrl+opt)"
-        os_keycode 103 "ctrl,alt"
-    fi
-}
-
-# 发送「添加/移除助记收藏」键位（插件默认 ctrl+alt+shift+f11）
-send_toggle_mnemonic_bookmark() {
-    if ! pk_press "ctrl+alt+shift+f11"; then
-        pk_warn "peekaboo press 失败，改用 AppleScript key code 103(ctrl+opt+shift)"
-        os_keycode 103 "ctrl,alt,shift"
-    fi
 }
 
 # ////////////////  公共辅助  end  //////////////////
@@ -179,42 +169,82 @@ case_bm_01() {
         return
     fi
     os_dismiss_blocking_dialogs 3
-
-    # 基线：清空项目收藏（IDE 运行中不能改 XML，改为记录基线条数）
-    local cnt_before=0
-    cnt_before="$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)"
-    evidence_note "基线收藏条数=$cnt_before"
-
-    if ! smoke_open_file "a.php"; then
-        assert_fail "打开 a.php" "转到文件未命中（见 see-open-file.json）"
+    if ! ide_ensure_tool_window; then
+        assert_fail "收藏工具窗口打开" "AX 未出现「项目收藏」根节点"
         case_end || true
         return
     fi
-    assert_pass "打开 a.php" "AX 命中文件名"
-    smoke_goto_line 5
-    evidence_snapshot "see-before-toggle"
 
-    # Ctrl+Alt+F11 = 添加/移除收藏（插件接管键位）
-    send_toggle_bookmark
-    sleep_s "$T_SETTLE"
-    if wait_bookmark_count $((cnt_before + 1)) 15; then
-        assert_pass "收藏条数 +1" "before=$cnt_before after=$(xml_count "$PROJ_XML")"
-    else
-        # 键位已下发（peekaboo 返回 success=true）但 XML 无变化 → 环境按键注入限制，非产品失败
-        assert_skip "收藏条数 +1" "BLOCKED：合成按键未触发插件收藏动作（F11 被 macOS 显示桌面占用 / ctrl+alt+f11 下发无效果），实际=$(xml_count "$PROJ_XML" 2>/dev/null || echo '无文件')"
-        evidence_note "BLOCKED: 按键注入未生效，BM-01 无法自动验证（见 press-*.json 与 see-before-toggle.json）"
-        case_end "SKIP"
+    local badge_before via
+    badge_before="$(smoke_read_badge)"
+    evidence_note "基线徽标=$badge_before XML条数=$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)"
+    if [ -z "$badge_before" ]; then
+        assert_fail "读取项目收藏徽标" "AX 中未解析到 (N)，见 see 快照"
+        case_end || true
         return
     fi
 
-    # 行号与作用域断言：a.php 第 5 行 => 0 基 lineNumber=4
+    if ! smoke_open_file "a.php"; then
+        assert_fail "打开 a.php" "编辑器不是 a.php 且项目树节点未命中"
+        case_end || true
+        return
+    fi
+    assert_pass "打开 a.php" "编辑器标签命中 a.php"
+
+    if ide_goto_line 5 "a.php"; then
+        assert_pass "光标定位到第 5 行" "状态栏=$(smoke_read_row)"
+    else
+        assert_fail "光标定位到第 5 行" "Cmd+Home/Down 与「转到行」均未生效"
+        case_end || true
+        return
+    fi
+    evidence_screenshot "shot-before-add"
+
+    # 基线自愈：若第 5 行(0 基 4)已有收藏（上一轮/人工操作残留），先切掉，避免 BM-01 变成「移除」
+    if bookmark_lines "$PROJ_XML" "a.php" | grep -qw 4; then
+        pk_warn "第 5 行已有收藏，先切换移除以建立干净基线"
+        ide_toggle_bookmark_findaction || true
+        smoke_save_all
+        badge_before="$(smoke_read_badge)"
+        evidence_note "基线自愈后徽标=$badge_before"
+    fi
+
+    # 路径 1：Ctrl+Alt+F11（AppleScript key code 103，GUI 会话）
+    via=""
+    os_keycode 103 "ctrl,alt"
+    if ide_wait_badge $((badge_before + 1)) 6; then
+        via="key:ctrl+alt+F11"
+    fi
+    # 路径 2：查找操作「添加收藏」（实测唯一稳定入口）
+    if [ -z "$via" ]; then
+        pk_warn "Ctrl+Alt+F11 未触发收藏动作，改用查找操作「添加收藏」"
+        if ide_toggle_bookmark_findaction; then
+            if ide_wait_badge $((badge_before + 1)) 20; then
+                via="findaction:添加收藏"
+            fi
+        fi
+    fi
+    if [ -z "$via" ]; then
+        assert_fail "收藏条数 +1" "键位与查找操作均未生效，徽标=$(smoke_read_badge)"
+        evidence_screenshot "shot-add-failed"
+        case_end || true
+        return
+    fi
+    local badge_after
+    badge_after="$(smoke_read_badge)"
+    assert_pass "收藏条数 +1" "via=$via before=$badge_before after=$badge_after"
+    evidence_note "BM-01 添加路径: $via"
+    evidence_screenshot "shot-after-add"
+
+    # 持久化 + 行号断言
+    smoke_save_all
     local lines
     lines="$(bookmark_lines "$PROJ_XML" "a.php")"
     evidence_note "a.php 收藏行号(0基): $lines"
     if printf '%s' "$lines" | grep -qw "4"; then
         assert_pass "行号为 5（0 基 4）" "lines=$lines"
     else
-        assert_fail "行号为 5（0 基 4）" "实际 lines=[$lines]（可能光标未在 5 行）"
+        assert_fail "行号为 5（0 基 4）" "实际 lines=[$lines]"
     fi
     local entry
     entry="$(xml_find_entry "$PROJ_XML" "a.php")"
@@ -222,7 +252,10 @@ case_bm_01() {
     case "$entry" in
         *"anonymous"*) assert_pass "条目类型为 anonymity" "ok" ;;
         *"mnemonic"*) assert_fail "条目类型为 anonymity" "实际为 mnemonic: $entry" ;;
+        *) assert_skip "条目类型为 anonymity" "XML 中未取到条目（可能未落盘）" ;;
     esac
+    # 视觉证据：编辑器 gutter 应出现收藏图标
+    evidence_screenshot "shot-gutter-after-bm01"
     case_end || true
 }
 # ////////////////  BM-01  end  //////////////////
@@ -236,28 +269,56 @@ case_bm_02() {
         case_end || true
         return
     fi
-    local cnt_before
-    cnt_before="$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)"
-    # 前置：BM-01 后光标应仍在同一行；这里重新定位到第 5 行保证幂等
-    smoke_open_file "a.php" >/dev/null 2>&1 || true
-    smoke_goto_line 5
-    sleep_s "$T_SETTLE"
-    send_toggle_bookmark
-    sleep_s "$T_SETTLE"
-    if wait_bookmark_count $((cnt_before - 1)) 15; then
-        assert_pass "收藏被移除" "before=$cnt_before after=$(xml_count "$PROJ_XML")"
-    elif [ "$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)" = "$((cnt_before + 1))" ]; then
-        # 再次添加说明该行原本没有收藏（BM-01 未生效），此用例判失败
-        assert_fail "收藏被移除" "条数从 $cnt_before 变为 $((cnt_before + 1))（该行原本未收藏）"
-    else
-        assert_skip "收藏被移除" "BLOCKED：按键注入未生效（条数仍为 ${cnt_before}），无法验证移除语义"
-        evidence_note "BLOCKED: 按键注入未生效，BM-02 无法自动验证"
-        case_end "SKIP"
+    os_dismiss_blocking_dialogs 3
+    if ! ide_ensure_tool_window; then
+        assert_fail "收藏工具窗口打开" "AX 未出现「项目收藏」根节点"
+        case_end || true
         return
     fi
+    local badge_before via
+    badge_before="$(smoke_read_badge)"
+    if [ -z "$badge_before" ]; then
+        assert_fail "读取项目收藏徽标" "AX 中未解析到 (N)"
+        case_end || true
+        return
+    fi
+    smoke_open_file "a.php" >/dev/null 2>&1 || true
+    if ! ide_goto_line 5 "a.php"; then
+        pk_warn "BM-02 未能定位到第 5 行，继续尝试切换"
+    fi
+
+    via=""
+    os_keycode 103 "ctrl,alt"
+    if ide_wait_badge $((badge_before - 1)) 6; then
+        via="key:ctrl+alt+F11"
+    fi
+    if [ -z "$via" ]; then
+        pk_warn "Ctrl+Alt+F11 未生效，改用查找操作「添加收藏」（切换语义 = 移除）"
+        if ide_toggle_bookmark_findaction; then
+            if ide_wait_badge $((badge_before - 1)) 20; then
+                via="findaction:添加收藏(切换移除)"
+            fi
+        fi
+    fi
+    if [ -z "$via" ]; then
+        assert_fail "收藏被移除" "徽标未减少（before=${badge_before}，现在=$(smoke_read_badge)）"
+        evidence_screenshot "shot-remove-failed"
+        case_end || true
+        return
+    fi
+    assert_pass "收藏被移除" "via=$via before=$badge_before after=$(smoke_read_badge)"
+    evidence_note "BM-02 移除路径: $via"
+    evidence_screenshot "shot-after-remove"
+
+    smoke_save_all
     local lines
     lines="$(bookmark_lines "$PROJ_XML" "a.php")"
-    evidence_note "移除后 a.php 收藏行号: [$lines]"
+    evidence_note "移除后 a.php 收藏行号(0基): [$lines]"
+    if printf '%s' "$lines" | grep -qw "4"; then
+        assert_fail "XML 中第 5 行收藏已移除" "仍存在 lineNumber=4"
+    else
+        assert_pass "XML 中第 5 行收藏已移除" "lines=[$lines]"
+    fi
     case_end || true
 }
 # ////////////////  BM-02  end  //////////////////
@@ -271,77 +332,58 @@ case_bm_03() {
         case_end || true
         return
     fi
-    local cnt_before
-    cnt_before="$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)"
+    os_dismiss_blocking_dialogs 3
+    if ! ide_ensure_tool_window; then
+        assert_fail "收藏工具窗口打开" "AX 未出现「项目收藏」根节点"
+        case_end || true
+        return
+    fi
+    local badge_before via
+    badge_before="$(smoke_read_badge)"
     smoke_open_file "a.php" >/dev/null 2>&1 || true
-    smoke_goto_line 8
+    if ! ide_goto_line 8 "a.php"; then
+        pk_warn "BM-03 未能定位到第 8 行"
+    fi
+    evidence_screenshot "shot-before-mnemonic"
 
-    # 打开助记符选择弹窗（插件接管 Ctrl+Alt+Shift+F11）
-    # 说明：此处正则收紧为「助记符|Mnemonic」——早先含「选择|Select」会误命中工具窗口里
-    # 其它带「选择」字样的元素，导致「弹窗出现」假通过。
-    send_toggle_mnemonic_bookmark
-    sleep_s "$T_SETTLE"
-    if ! ide_find_label_any_window "助记符|Mnemonic" "$CASE_DIR/see-mnemonic-dialog.json"; then
-        if [ "$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)" = "$cnt_before" ]; then
-            assert_skip "助记符弹窗出现" "BLOCKED：合成按键未触发助记收藏动作（无弹窗、XML 无变化），见 see-mnemonic-dialog.json"
-            evidence_note "BLOCKED: ctrl+alt+shift+f11 下发无效果，BM-03 无法自动验证"
-            case_end "SKIP"
-            return
-        fi
-        assert_fail "助记符弹窗出现" "AX 未找到弹窗文案（见 see-mnemonic-dialog.json）"
-        evidence_screenshot "shot-mnemonic-missing"
-        os_keycode 53 "" 2>/dev/null || true
-        case_end || true
-        return
-    fi
-    assert_pass "助记符弹窗出现" "见 see-mnemonic-dialog.json"
-
-    # 找数字 3 按钮并点击（AX bounds 中心 → 全局坐标点击）
-    local btn_line
-    btn_line="$(ax_find "$AX_LAST_SEE" --label-regex '^3$' --limit 5 2>/dev/null | head -n 1 || true)"
-    if [ -z "$btn_line" ]; then
-        btn_line="$(ax_find "$AX_LAST_SEE" --label-regex '3' --role button --limit 1 2>/dev/null | head -n 1 || true)"
-    fi
-    if [ -z "$btn_line" ]; then
-        assert_fail "找到助记符按钮 3" "AX 中无 label=3 的按钮（见 see-mnemonic-dialog.json）"
-        os_keycode 53 "" 2>/dev/null || true
-        case_end || true
-        return
-    fi
-    local x y w h
-    x="$(printf '%s' "$btn_line" | cut -f4)"
-    y="$(printf '%s' "$btn_line" | cut -f5)"
-    w="$(printf '%s' "$btn_line" | cut -f6)"
-    h="$(printf '%s' "$btn_line" | cut -f7)"
-    if ! pk_click_at "$((x + w / 2))" "$((y + h / 2))"; then
-        assert_fail "点击助记符按钮 3" "坐标点击失败 ($x,$y,${w}x${h})"
-        case_end || true
-        return
-    fi
-    sleep_s "$T_SETTLE"
-    # 描述可留空：直接回车确认
-    os_keycode 36 ""
-    sleep_s "$T_SETTLE"
-
-    if wait_bookmark_count $((cnt_before + 1)) 15; then
-        assert_pass "收藏条数 +1" "after=$(xml_count "$PROJ_XML")"
+    # 助记符收藏：Ctrl+Alt+Shift+F11 优先（实测无效则走查找操作）
+    via=""
+    os_keycode 103 "ctrl,alt,shift"
+    sleep_s 1.0
+    if os_popup_present; then
+        via="key:ctrl+alt+shift+F11"
     else
-        assert_fail "收藏条数 +1" "15s 内未落盘（实际 $(xml_count "$PROJ_XML" 2>/dev/null || echo 无文件)）"
+        pk_warn "Ctrl+Alt+Shift+F11 未弹出助记符对话框，改用查找操作「添加助记收藏」"
+        ide_add_mnemonic_findaction 3 || true
+        via="findaction:添加助记收藏"
     fi
+    evidence_note "BM-03 入口: $via"
+    evidence_snapshot "see-mnemonic-dialog"
+    evidence_screenshot "shot-mnemonic-dialog"
 
+    if ! ide_wait_badge $((badge_before + 1)) 20; then
+        assert_fail "收藏条数 +1" "助记收藏未生效（徽标 before=$badge_before now=$(smoke_read_badge)）"
+        os_close_popups 3 >/dev/null 2>&1 || true
+        evidence_screenshot "shot-mnemonic-failed"
+        case_end || true
+        return
+    fi
+    assert_pass "收藏条数 +1" "before=$badge_before after=$(smoke_read_badge)"
+
+    smoke_save_all
     local m_entry
     m_entry="$(mnemonic_entry "$PROJ_XML" "3")"
     evidence_note "助记符 3 条目: $m_entry"
     if [ -n "$m_entry" ]; then
         assert_pass "XML 出现助记符 3" "$m_entry"
         case "$m_entry" in
-            *$'\t'"7"$'\t'*|*$'\t'"7"$'\t'*) assert_pass "助记符收藏行号为 8（0 基 7）" "ok" ;;
+            *$'\t'"7"$'\t'*) assert_pass "助记符收藏行号为 8（0 基 7）" "ok" ;;
             *) assert_skip "助记符收藏行号为 8（0 基 7）" "条目行号非 7，实际: $m_entry" ;;
         esac
     else
         assert_fail "XML 出现助记符 3" "mnemonicBookmarks 中无 key=3"
     fi
-    evidence_snapshot "see-after-mnemonic"
+    evidence_screenshot "shot-after-mnemonic"
     case_end || true
 }
 # ////////////////  BM-03  end  //////////////////
@@ -355,7 +397,7 @@ case_tree_01() {
         case_end || true
         return
     fi
-    if ! ensure_tool_window; then
+    if ! ide_ensure_tool_window; then
         assert_fail "收藏工具窗口打开" "Alt+2 后 AX 未出现收藏节点"
         case_end || true
         return
@@ -369,7 +411,6 @@ case_tree_01() {
     ax_assert_label "$json" "$RX_GLOBAL_SCOPE" "根节点：全局收藏" || true
     ax_assert_label "$json" "$RX_RULES_ROOT" "根节点：规则匹配" || true
 
-    # 根节点顺序（按 AX 元素在树中的先后）
     local ordered
     ordered="$(python3 - "$json" <<'PY' 2>/dev/null || true
 import json, re, sys
@@ -395,23 +436,8 @@ PY
         assert_skip "根节点顺序正确" "AX 未解析出根节点顺序"
     fi
 
-    # 项目收藏徽标计数与 XML 交叉核对
-    local badge
-    badge="$(python3 - "$json" <<'PY' 2>/dev/null || true
-import json, re, sys
-with open(sys.argv[1], encoding='utf-8') as fh:
-    data = json.load(fh)
-els = (data.get('data') or {}).get('ui_elements') or []
-for e in els:
-    text = str(e.get('label') or e.get('title') or '')
-    if '项目收藏' in text or re.search(r'Favorites? \(', text):
-        m = re.search(r'\((\d+)\)', text)
-        if m:
-            print(m.group(1))
-            break
-PY
-)"
-    local xml_cnt
+    local badge xml_cnt
+    badge="$(ide_badge_count "$json" "$RX_PROJECT_SCOPE")"
     xml_cnt="$(xml_count "$PROJ_XML" 2>/dev/null || echo 0)"
     evidence_note "项目收藏徽标=[$badge] XML条数=$xml_cnt"
     if [ -z "$badge" ]; then
@@ -419,9 +445,9 @@ PY
     elif [ "$badge" = "$xml_cnt" ]; then
         assert_pass "项目收藏徽标计数" "badge=$badge xml=$xml_cnt"
     else
-        assert_fail "项目收藏徽标计数" "badge=$badge xml=$xml_cnt"
+        assert_fail "项目收藏徽标计数" "badge=$badge xml=${xml_cnt}（XML 可能尚未落盘）"
     fi
-    evidence_snapshot "see-tree-after"
+    evidence_screenshot "shot-tree"
     case_end || true
 }
 # ////////////////  TREE-01  end  //////////////////
@@ -435,7 +461,7 @@ case_tree_06() {
         case_end || true
         return
     fi
-    if ! ensure_tool_window; then
+    if ! ide_ensure_tool_window; then
         assert_fail "收藏工具窗口打开" "Alt+2 后 AX 未出现收藏节点"
         case_end || true
         return
@@ -443,9 +469,6 @@ case_tree_06() {
     local json="$CASE_DIR/see-tree06.json"
     pk_see "$json" >/dev/null 2>&1 || true
 
-    # 找 a.php 的**树节点**（行收藏挂在文件节点下）。
-    # 实测修订：不能用通用 ax_find —— 它会命中主工具栏「运行 'a.php'」按钮并点下去（上一轮把 a.php
-    # 真的跑了一次），必须限定 role=other + 树列区间（x 300~770、y>150，避开编辑器正文与工具栏）。
     local node_xy
     node_xy="$(python3 - "$json" <<'PY'
 import json
@@ -466,31 +489,26 @@ for e in els:
 PY
 )"
     if [ -z "$node_xy" ]; then
-        assert_skip "树中找到 a.php 节点" "AX 未在树列区间找到 a.php 节点（可能未展开，见 see-tree06.json）"
-        evidence_snapshot "see-tree06-fail"
+        assert_skip "树中找到 a.php 节点" "AX 未在树列区间找到 a.php 节点（见 see-tree06.json）"
         case_end || true
         return
     fi
     assert_pass "树中找到 a.php 节点" "coord=$node_xy"
-    # 实测修订：单击选中后按 Enter 会触发「重命名别名」对话框（本轮真机就是这样弹的），
-    # 不是跳转。改用标准树激活方式：**双击节点**打开/定位。
     pk_click_at "${node_xy%,*}" "${node_xy#*,}" --double >/dev/null 2>&1 || true
     sleep_s 1.2
 
     pk_see "$CASE_DIR/see-tree06-after.json" >/dev/null 2>&1 || true
-    # 同样收紧：只在「编辑器」元素上判定（工具栏按钮/项目树节点都含 a.php，会假通过）
     if ax_find "$CASE_DIR/see-tree06-after.json" --role textfield --label-regex 'a\.php' >/dev/null 2>&1; then
         assert_pass "双击树节点后编辑器打开 a.php" "AX 编辑器元素命中"
     else
         assert_fail "双击树节点后编辑器打开 a.php" "AX 编辑器元素未命中"
     fi
-    # 状态栏行号（形如 5:1 / 行 5, 列 1）
     if ax_has_label "$CASE_DIR/see-tree06-after.json" '^[0-9]+:[0-9]+$|行 [0-9]+'; then
         assert_pass "状态栏显示行列号" "AX 命中"
     else
         assert_skip "状态栏显示行列号" "AX 未命中行列号（状态栏可能被隐藏）"
     fi
-    evidence_snapshot "see-tree06-final"
+    evidence_screenshot "shot-tree06"
     case_end || true
 }
 # ////////////////  TREE-06  end  //////////////////
@@ -509,7 +527,7 @@ case_persist_01() {
         case_end || true
         return
     fi
-    # case_begin 已把 before 快照存到 $CASE_DIR/before/
+    smoke_save_all
     local before_xml="$CASE_DIR/before/favorites.xml"
     local cnt_before sha_before
     cnt_before="$(xml_count "$before_xml" 2>/dev/null || echo 0)"
@@ -529,7 +547,6 @@ case_persist_01() {
     fi
     assert_pass "IDE 重启完成" "pid=$(ide_pids | head -n 1 || true)"
 
-    # 重启后 XML 语义对比（忽略 createdTime）
     if [ -f "$PROJ_XML" ]; then
         xml_assert_semantic_equal "$before_xml" "$PROJ_XML" "重启后项目收藏语义不变" || true
         local cnt_after
@@ -539,16 +556,75 @@ case_persist_01() {
         assert_fail "重启后 XML 仍存在" "$PROJ_XML 不存在"
     fi
 
-    # 工具窗口仍可用
-    if ensure_tool_window; then
+    if ide_ensure_tool_window; then
         assert_pass "重启后收藏工具窗口可用" "Alt+2 成功"
     else
         assert_fail "重启后收藏工具窗口可用" "Alt+2 后 AX 未出现收藏节点"
     fi
-    evidence_snapshot "see-after-restart"
+    evidence_screenshot "shot-after-restart"
     case_end || true
 }
 # ////////////////  PERSIST-01  end  //////////////////
+
+
+# ////////////////  HIDE-01  start  //////////////////
+# 视觉用例（只记录、不改产品代码）：项目视图右键菜单里，插件的「收藏」子菜单与原生「书签」组是否同屏。
+# 背景：NativeBookmarkActionIntegration.sweepGroupChildren 调 DefaultActionGroup.getChildren(null)
+#       在 2026.3 每次启动刷 1 条 SEVERE；本用例用于判断「原生书签接管」是否实际失效。
+case_hide_01() {
+    case_begin "HIDE-01"
+    if ! ensure_ide_ready; then
+        assert_fail "IDE 就绪" "IDE 未运行且启动失败"
+        case_end || true
+        return
+    fi
+    os_dismiss_blocking_dialogs 3
+    os_keycode 18 "option"      # Alt+1 = 项目视图
+    sleep_s 0.8
+    local tmp xy menu_labels
+    tmp="$(mktemp /tmp/pk-hide.XXXXXX)"
+    pk_see "$tmp" >/dev/null 2>&1 || true
+    xy="$(python3 - "$tmp" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8'))
+els = (d.get('data') or {}).get('ui_elements') or []
+for e in els:
+    lab = str(e.get('label') or '')
+    b = e.get('bounds') or {}
+    x = b.get('x', 0)
+    y = b.get('y', 0)
+    if lab.strip() == 'FavoritesE2E' and 0 < x < 320 and y > 100:
+        print('%d,%d' % (x + 20, y + 10))
+        break
+PY
+)"
+    rm -f "$tmp"
+    if [ -z "$xy" ]; then
+        assert_skip "项目视图根节点" "AX 未在左侧项目视图找到项目节点"
+        case_end || true
+        return
+    fi
+    pk_right_click_at "${xy%,*}" "${xy#*,}" >/dev/null 2>&1 || true
+    sleep_s 1.0
+    evidence_screenshot "shot-project-context-menu" screen
+    menu_labels=""
+    tmp="$(mktemp /tmp/pk-hide2.XXXXXX)"
+    pk_see "$tmp" >/dev/null 2>&1 && menu_labels="$(ax_labels "$tmp" | tr '\n' '|')"
+    rm -f "$tmp"
+    case "$menu_labels" in
+        *书签*) assert_pass "右键菜单 AX 可见「书签」组" "见 shot-project-context-menu.png" ;;
+        *) assert_skip "右键菜单 AX 可见「书签」组" "弹出菜单未进 AX 树，判定交截图（shot-project-context-menu.png）" ;;
+    esac
+    case "$menu_labels" in
+        *收藏*) assert_pass "右键菜单 AX 可见「收藏」子菜单" "见 shot-project-context-menu.png" ;;
+        *) assert_skip "右键菜单 AX 可见「收藏」子菜单" "弹出菜单未进 AX 树，判定交截图" ;;
+    esac
+    os_keycode 53 ""
+    sleep_s 0.4
+    evidence_note "HIDE-01 结论以 shot-project-context-menu.png 为准（视觉判定，不改产品代码）"
+    case_end || true
+}
+# ////////////////  HIDE-01  end  //////////////////
 
 
 # ////////////////  主流程  start  //////////////////
@@ -558,6 +634,7 @@ if want_case "BM-03"; then case_bm_03 || true; fi
 if want_case "TREE-01"; then case_tree_01 || true; fi
 if want_case "TREE-06"; then case_tree_06 || true; fi
 if want_case "PERSIST-01"; then case_persist_01 || true; fi
+if want_case "HIDE-01"; then case_hide_01 || true; fi
 # ////////////////  主流程  end  //////////////////
 
 if assert_summary; then

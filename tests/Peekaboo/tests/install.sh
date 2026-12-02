@@ -22,6 +22,7 @@ PK_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$PK_ROOT/lib/xml.sh"
 . "$PK_ROOT/lib/assert.sh"
 . "$PK_ROOT/lib/evidence.sh"
+. "$PK_ROOT/lib/ide.sh"
 
 ONLY_CASE=""
 while [ $# -gt 0 ]; do
@@ -54,12 +55,14 @@ STAGE_LOG_OFFSET="${STAGE_LOG_OFFSET:-0}"
 
 # 目标版本是否已安装（plugins/favorites/lib/instrumented-*-<版本>.jar）
 installed_version_matches() {
-    ls "$IDE_PLUGINS_DIR/$PLUGIN_NAME"/lib/instrumented-*-"$PLUGIN_VERSION".jar >/dev/null 2>&1
+    local d
+    d="$(ide_plugin_dir)"
+    ls "$d"/lib/instrumented-*-"$PLUGIN_VERSION".jar >/dev/null 2>&1
 }
 
 # 已安装插件的 instrumented jar 路径（无则空）
 installed_jar() {
-    ls "$IDE_PLUGINS_DIR/$PLUGIN_NAME"/lib/instrumented-*.jar 2>/dev/null | head -n 1 || true
+    ide_plugin_jar
 }
 
 # 从插件 jar 里读 plugin.xml 的版本（python3 zipfile）
@@ -85,6 +88,7 @@ ide_start_clean() {
     fi
     os_assert_frontmost "$IDE_NAME" >/dev/null 2>&1 || true
     os_dismiss_blocking_dialogs 5
+    os_close_popups 4 >/dev/null 2>&1 || true
     sleep_s "$T_SETTLE"
     return 0
 }
@@ -117,7 +121,17 @@ case_install_01() {
     assert_pass "找到待装 zip" "$PLUGIN_ZIP"
 
     # 幂等：目标版本已安装则跳过安装，仅校验
-    if installed_version_matches; then
+    # 干净重装（PK_FORCE_REINSTALL=1）：先卸载上一轮兜底装上的插件，确保 GUI 路径能真正完成一次全新安装
+    if [ "${PK_FORCE_REINSTALL:-0}" = "1" ]; then
+        evidence_note "PK_FORCE_REINSTALL=1：先卸载已安装插件（uninstall_plugin.sh）"
+        if bash "$PK_ROOT/uninstall_plugin.sh" --no-restart >>"$CASE_DIR/uninstall.log" 2>&1; then
+            assert_pass "卸载已安装插件" "$IDE_PLUGINS_DIR/$PLUGIN_NAME 已删除"
+        else
+            assert_fail "卸载已安装插件" "见 uninstall.log"
+        fi
+    fi
+
+    if [ "${PK_FORCE_REINSTALL:-0}" != "1" ] && installed_version_matches; then
         assert_pass "已安装目标版本（幂等跳过安装）" "$(installed_jar)"
         case_end || true
         return
@@ -132,6 +146,15 @@ case_install_01() {
     assert_pass "IDE 已启动并打开项目" "$PROJ"
     evidence_snapshot "see-before-install"
     evidence_screenshot "shot-before-install"
+
+    # 卸载后确认工具窗口不存在（GUI 安装前的前置证据）
+    if [ "${PK_FORCE_REINSTALL:-0}" = "1" ]; then
+        if ax_has_label "$CASE_DIR/see-before-install.json" "$RX_PROJECT_SCOPE"; then
+            assert_fail "卸载后工具窗口不存在" "AX 仍含「项目收藏」，卸载可能未生效"
+        else
+            assert_pass "卸载后工具窗口不存在" "AX 无「项目收藏」"
+        fi
+    fi
 
     # GUI 主路径安装
     evidence_note "执行 install_plugin_gui.sh"
@@ -151,10 +174,12 @@ case_install_01() {
     fi
 
     # 落盘断言（两条路径都要过）
-    if [ -d "$IDE_PLUGINS_DIR/$PLUGIN_NAME" ]; then
-        assert_pass "插件目录存在" "$IDE_PLUGINS_DIR/$PLUGIN_NAME"
+    local pdir
+    pdir="$(ide_plugin_dir)"
+    if [ -d "$pdir" ]; then
+        assert_pass "插件目录存在" "$pdir"
     else
-        assert_fail "插件目录存在" "缺少 $IDE_PLUGINS_DIR/$PLUGIN_NAME"
+        assert_fail "插件目录存在" "缺少 $IDE_PLUGINS_DIR/$PLUGIN_NAME（也接受 jetbrains-plugin-favorites）"
     fi
     local jar ver
     jar="$(installed_jar)"
@@ -260,8 +285,14 @@ case_install_03() {
     os_dismiss_blocking_dialogs 3
 
     # 打开设置 → 插件
-    os_keycode 43 "cmd"
-    sleep_s 1.2
+    # 实测修订：合成 Cmd+, 不可靠（键事件偶发丢失/串到别的窗口），改走菜单「PhpStorm > 设置…」
+    if ! os_menu_click "PhpStorm > 设置…" "$IDE_NAME"; then
+        if ! os_menu_click "PhpStorm > Preferences..." "$IDE_NAME"; then
+            pk_warn "菜单打开设置失败，退回 Cmd+,"
+            os_keycode 43 "cmd"
+        fi
+    fi
+    sleep_s 1.5
     local found=0
     if ide_find_label_any_window "$RX_PLUGINS" "$CASE_DIR/see-settings.json"; then
         found=1

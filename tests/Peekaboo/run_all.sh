@@ -42,7 +42,7 @@ case_stage() {
         INSTALL-*) echo "install" ;;
         DRAG-*) echo "drag" ;;
         PERSIST-02) echo "persist" ;;
-        BM-*|TREE-*|PERSIST-01) echo "smoke" ;;
+        BM-*|TREE-*|HIDE-*|PERSIST-01) echo "smoke" ;;
         *) echo "" ;;
     esac
 }
@@ -225,7 +225,7 @@ lines.append('- run-id: `%s`' % run_id)
 lines.append('- 开始: %s' % start)
 lines.append('- 结束: %s' % end)
 lines.append('- 证据目录: `%s`' % os.path.dirname(tsv))
-lines.append('- 执行环境: gs-mac（macOS + PhpStorm 2026.3，Peekaboo 4.9.10，Screen Recording 未授予，全部断言走 AX/XML/日志）\n')
+lines.append('- 执行环境: gs-mac（macOS + PhpStorm 2026.3，Peekaboo 4.9.10，GUI 会话 Terminal 执行：SR/AX/ES 均 Granted）\n')
 
 lines.append('## 阶段退出码\n')
 lines.append('| 阶段 | 退出码 | 说明 |')
@@ -291,7 +291,7 @@ if skips:
 lines.append('## 判定口径\n')
 lines.append('- 唯一强断言：`.idea/favorites.xml` / `favorites.global.xml` / `favorites.shared.xml` / `favorites.rules.xml` 的语义（忽略 `createdTime`）')
 lines.append('- 次强断言：`idea.log` 增量关键字（拖动排序、gutter provider、异常关键字必须为 0）')
-lines.append('- 界面断言：`peekaboo see --tree --no-screenshot --json` 的元素 label/role/bounds（Screen Recording 未授予，像素截图不作为判定依据）')
+lines.append('- 界面断言：`peekaboo see --json` 的元素 label/role/bounds + 徽标计数（GUI 会话下另有窗口截图为视觉证据）')
 lines.append('- 拖拽本身不可验证：以 XML 顺序 + 日志为准，未生效记 SKIP/BLOCKED 并保留坐标与快照')
 
 with open(out, 'w', encoding='utf-8') as fh:

@@ -7,8 +7,20 @@
 #   4) 不用元素 ID 点击（ID 只在同一快照内有效，且元素级点击依赖 SR）。
 
 # 执行 peekaboo 并把 stdout 原样返回（stderr 保留给日志）
+# GUI 会话（PK_LOCAL_RUNTIME=1）下给支持的命令追加 --no-remote：
+#   SSH 侧 daemon 没有 Screen Recording，默认会先连 bridge 再回退本地运行时（慢且日志噪声大）；
+#   在 GUI 会话里直接强制本地运行时，截图/元素点击才稳定。
 pk_exec() {
-    with_timeout "$PK_TIMEOUT" "$PEEKABOO_BIN" "$@"
+    local -a args=("$@")
+    local sub="${1:-}"
+    if [ "${PK_LOCAL_RUNTIME:-0}" = "1" ]; then
+        case "$sub" in
+            see|click|press|drag|type|paste|select-text|set-value|scroll|move|action|capture)
+                args+=(--no-remote)
+                ;;
+        esac
+    fi
+    with_timeout "$PK_TIMEOUT" "$PEEKABOO_BIN" "${args[@]}"
 }
 
 # 校验 peekaboo 二进制可用（返回 0/1，并打印路径）；缺失时给出明确修复提示
@@ -52,9 +64,13 @@ pk_save_evidence() {
     cp "$src" "$CASE_DIR/$name" 2>/dev/null || true
 }
 
-# 抓取 AX 树（不截图）
+# 抓取 AX 树（默认不截图）
 # 用法：pk_see <输出json> [额外的 see 参数...]
 # 注意：额外参数里若已含 --app（如冒烟用 Finder），不再追加默认的 PhpStorm，避免重复参数报错
+# GUI 会话（PK_SR=1 且 PK_SEE_SHOT=1 且已进入用例）时顺带落一张窗口截图到 <CASE_DIR>/shots/，
+# 截图路径写入全局 PK_LAST_SHOT，便于「AX 断言 + 视觉证据」一一对应；每个用例最多 PK_SEE_SHOT_MAX 张。
+PK_LAST_SHOT=""
+PK_SEE_SHOT_N=0
 pk_see() {
     local out="$1"
     shift || true
@@ -66,10 +82,34 @@ pk_see() {
         esac
     done
     ensure_dir "$(dirname "$out")"
-    if [ "$has_app" -eq 1 ]; then
-        pk_exec see --tree --no-screenshot --json "$@" >"$out" 2>/dev/null
+    # 截图参数：仅 GUI 会话、用例内、未显式禁用、且调用方没自己给 --path 时追加
+    local -a shot_args=()
+    if [ "${PK_SR:-0}" = "1" ] && [ "${PK_SEE_SHOT:-0}" = "1" ] \
+        && [ -n "${CASE_DIR:-}" ] && [ -d "${CASE_DIR:-}" ] \
+        && [ "${PK_SEE_SHOT_N:-0}" -lt "${PK_SEE_SHOT_MAX:-12}" ]; then
+        local want_shot=1
+        for a in "$@"; do
+            case "$a" in
+                --no-screenshot|--path|-o|--save|--output) want_shot=0 ;;
+            esac
+        done
+        if [ "$want_shot" = "1" ]; then
+            PK_SEE_SHOT_N=$((PK_SEE_SHOT_N + 1))
+            ensure_dir "$CASE_DIR/shots"
+            PK_LAST_SHOT="$CASE_DIR/shots/see-$(printf '%02d' "$PK_SEE_SHOT_N").png"
+            shot_args=(--path "$PK_LAST_SHOT")
+        fi
+    fi
+    local -a base_args=()
+    if [ "${#shot_args[@]}" -eq 0 ]; then
+        base_args=(--no-screenshot)
     else
-        pk_exec see --app "$IDE_NAME" --tree --no-screenshot --json "$@" >"$out" 2>/dev/null
+        base_args=("${shot_args[@]}")
+    fi
+    if [ "$has_app" -eq 1 ]; then
+        pk_exec see --tree --json "${base_args[@]}" "$@" >"$out" 2>/dev/null
+    else
+        pk_exec see --app "$IDE_NAME" --tree --json "${base_args[@]}" "$@" >"$out" 2>/dev/null
     fi
     rc=$?
     [ "$rc" -eq 0 ] || return "$rc"
@@ -141,6 +181,58 @@ pk_click_at() {
 # 双击坐标
 pk_double_click_at() {
     pk_click_at "$1" "$2" --double
+}
+
+# 抓 IDE 窗口截图（GUI 会话可用；一次 see 同时拿 AX + 截图）
+# 用法：pk_shot <png路径> [额外的 see 参数...]
+# 说明：走 `see --path` 而不是 screencapture —— 只截目标窗口、不受其它窗口遮挡影响。
+pk_shot() {
+    local png="$1"
+    shift || true
+    ensure_dir "$(dirname "$png")"
+    local out rc
+    out="$(mktemp /tmp/pk-shot.XXXXXX)"
+    pk_exec see --app "$IDE_NAME" --path "$png" --json "$@" >"$out" 2>/dev/null
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        pk_warn "窗口截图失败: $png rc=$rc"
+    fi
+    rm -f "$out"
+    [ "$rc" -eq 0 ] && [ -f "$png" ]
+}
+
+# 元素级点击（依赖 Screen Recording；GUI 会话可用）
+# 用法：pk_click_on <element_id> [--double] [--right]
+# 成功后把 peekaboo 原始 JSON 落证据；失败返回非 0，调用方自行退回坐标点击。
+pk_click_on() {
+    local eid="$1"
+    shift || true
+    local out rc
+    out="$(mktemp /tmp/pk-click-on.XXXXXX)"
+    pk_exec click --on "$eid" --foreground --json "$@" >"$out" 2>/dev/null
+    rc=$?
+    pk_save_evidence "click-on-$(date +%H%M%S).json" "$out"
+    if [ "$rc" -ne 0 ]; then
+        pk_warn "元素点击失败 on=$eid rc=$rc"
+    fi
+    rm -f "$out"
+    return "$rc"
+}
+
+# 通过 AX 动作点击（不合成鼠标事件，适合工具栏图标按钮）
+# 用法：pk_action_press <element_id>
+pk_action_press() {
+    local eid="$1"
+    local out rc
+    out="$(mktemp /tmp/pk-action.XXXXXX)"
+    pk_exec action AXPress --on "$eid" --foreground --json >"$out" 2>/dev/null
+    rc=$?
+    pk_save_evidence "action-press-$(date +%H%M%S).json" "$out"
+    if [ "$rc" -ne 0 ]; then
+        pk_warn "AXPress 失败 on=$eid rc=$rc"
+    fi
+    rm -f "$out"
+    return "$rc"
 }
 
 # 右键坐标
