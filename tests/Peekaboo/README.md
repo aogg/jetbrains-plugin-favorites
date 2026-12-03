@@ -437,6 +437,7 @@ bash capture_menus.sh                    # 全部步骤（自动投递到 GUI �
 bash capture_menus.sh --only 03,04       # 只跑指定步骤（03 含 03b 子菜单、04 含 04b）
 bash capture_menus.sh --no-wait          # 投递后立刻返回
 bash capture_menus.sh --close-terminal   # 关掉本脚本开过的 Terminal 窗口（按窗口名 capture-menus 匹配）
+bash capture_menus.sh --hide-off         # 「关闭隐藏原生书签界面」模式：切开关 → 截 4 张 → 恢复开关（见 12.4）
 ```
 
 产物：`~/favorites-e2e/screenshots/menus-<ts>/{01..10}.png` + `steps.tsv`；
@@ -487,3 +488,60 @@ bash capture_menus.sh --close-terminal   # 关掉本脚本开过的 Terminal 窗
 - ❌ **底部导航栏右键没有「收藏 >」**：`plugin.xml` 已挂到 `NavbarPopupMenu`，
   但 `FavoritesActionGroup.update()` 要求「编辑器上下文或选中文件集合非空」，
   2026.3 导航栏 popup 里两者都解析不到 → 整组隐藏。
+
+### 12.4 `--hide-off` 模式：关闭「隐藏 PhpStorm 原生书签界面」后的右键菜单（2026-12-03 新增）
+
+上一轮（12.3）拍的是「隐藏 = 开」的状态。用户提出：关掉隐藏之后，原生书签组应该和插件项同时出现。
+`capture_menus.sh` 因此增加了 `--hide-off` 模式：**先把开关归一成勾选 → 取消勾选并应用 → 截 4 张 → 勾回去**。
+
+```bash
+bash capture_menus.sh --hide-off                 # H0 → H1 → 11 → 12/12b → 13/13b → H2（约 3 分钟）
+bash capture_menus.sh --hide-off --only H1,11    # 单步重试
+bash capture_menus.sh --hide-off --close-terminal
+```
+
+产物落在 `~/favorites-e2e/screenshots/menus-hideoff-<ts>/`（日志/rc/done 用 `capture-menus-hideoff-<ts>.*`）：
+
+| 编号 | 内容 |
+|---|---|
+| 09a | 设置页，开关**已勾选**（基线） |
+| 09b | 设置页，开关**已取消勾选**并「应用(A)」 |
+| 11 / 11b | **行号区（gutter）右键** / 有子菜单时展开 |
+| 12 / 12b | 项目视图 a.php 右键 / 展开「收藏（Favorites） >」 |
+| 13 / 13b | 编辑器标签页右键 / 展开「收藏（Favorites） >」 |
+| 14 | 设置页，开关**恢复勾选**（默认） |
+
+**实测结论（详见 `evidence/menus-hideoff-20261203T015200Z/manifest.md`）**：
+
+- ✅ **项目视图 / 编辑器标签页**：原生「书签 >」与插件「收藏（Favorites） >」**同屏**；
+  子菜单仍只有「添加收藏（Favorites）」「添加助记收藏（Favorites）」两项。
+- ⚠️ **行号区（gutter）关掉隐藏后仍然没有原生书签组**：
+  与「隐藏 = 开」逐项一致，唯一差别是插件两项多了「（Favorites）」后缀。
+  原因不是开关没生效 —— PhpStorm 2026.3 的 `EditorGutterPopupMenu` 组定义里根本没有书签组
+  （只有 自动换行 / 配置自动换行 / ToggleFocusMode / 外观 >，见 `lib/intellij.platform.ide.impl.jar`
+  的 `idea/PlatformActions.xml`），行号区唯一的书签入口就是原生 `ToggleBookmark`（F3）与
+  `ToggleBookmarkWithMnemonic`（⇧F3），而这两个动作被插件**无条件** `replaceAction` 接管。
+  所以「关闭隐藏 → 原生书签组重新出现」在行号区不成立，需要产品侧决定是否拆开接管。
+- ℹ️ 附带发现：「隐藏 = 开」时**原生「书签 >」其实并没有被隐藏**（项目视图/标签页里一直在，
+  见 `evidence/menus-20261202T123000Z/04-project-view-context-menu.png`），
+  说明 1.8.x 的隐藏并不彻底（只隐藏了书签工具窗口与部分残余动作/组）。
+- 开关两侧的判定**不能只看 AX 复选框**：必须同时看
+  `options/favorites.settings.xml` 里 `hideNativeBookmarks`（勾选时 IDEA 会删掉该 option）。
+  H0/H2 都要求 AX 与设置文件同时等于目标值才记 ok。
+
+**--hide-off 模式踩到的坑（脚本已处理）**：
+
+1. **设置窗口「AX 里看不见」≠ 没打开**：Swing 的 AX 只暴露有焦点的窗口。设置窗弹出但没拿到焦点时
+   `peekaboo see --window-index 0..4` 找不到它 → 脚本继续发 `Cmd+,`，而右键锚点已经落在设置窗上，
+   截出来的是设置页（本轮首跑就中过一次，三张图作废重拍）。
+   现在：System Events 按窗口名找设置窗 → 点标题栏给焦点 → 再抓 AX；右键前后各截一次锚点小区域
+   （`screencapture -R`），区域没变化就判「菜单没弹出」并重试一次。
+2. **设置窗没焦点时 Esc 关不掉**（Esc 落到主窗口），必须先点标题栏再 Esc。
+3. **`Cmd+,` 不可靠**（IDE 在前台但键盘焦点在 Terminal 时连发 3 次都打空）：
+   改用菜单栏 `PhpStorm > 设置…`（先点开菜单 → 等展开 → 再点菜单项），稳定。
+4. **只回读 AX 复选框会假成功**：「应用(A)」被点歪时复选框仍是目标值、但设置没落盘；
+   复核用的 `see_settings_window` 失败时 `SETTINGS_SEE` 还指向旧快照。
+   现在以设置文件为准（最多等 8s）。
+5. **同一台机器可能有别的会话在做 GUI 自动化**（本轮遇到 `capture_mnemonic.sh` + `mnemonic-scratch1..4`）：
+   会抢焦点、挪光标、弹出对话框。脚本每次动作前 `ensure_no_settings`（清设置窗 + 多余窗口），
+   并重新取 AX；行号区锚点会因此漂移（实测 800,335 → 800,364 → 800,379，都仍在行号列内）。

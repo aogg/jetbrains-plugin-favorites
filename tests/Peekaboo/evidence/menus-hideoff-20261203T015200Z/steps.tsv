@@ -1,0 +1,10 @@
+H0	09a-settings-hide-on.png	ok	AX=1 xml=1 已是目标状态，未切换 size=712961
+H1	09b-settings-hide-off.png	ok	应用后 value=0 size=683674
+11	11-gutter-menu-hide-off.png	ok	anchor=800,364 size=674376 attempts=1 menu=yes
+11b	11b-gutter-submenu-hide-off.png	skip	未配置 HOVER_GUTTER_OFF（行号区菜单没有需要展开的子菜单）
+12	12-project-view-menu-hide-off.png	ok	anchor=380,193 size=726078 attempts=1 menu=yes
+12b	12b-project-view-favorites-submenu-hide-off.png	ok	hover=496,970 size=737716
+13	13-tab-menu-hide-off.png	ok	anchor=812,108 size=694342 attempts=1 menu=yes
+13b	13b-tab-favorites-submenu-hide-off.png	ok	hover=870,668 size=705584
+H2	14-settings-restored-on.png	ok	AX=1 xml=1 已是目标状态，未切换 size=714574
+ref	11-ref-gutter-menu-hide-on.png	ok	隐藏=开 的行号区对照（同 TS 目录外单独跑一次 --only 11，TS=20261203T020500Z）

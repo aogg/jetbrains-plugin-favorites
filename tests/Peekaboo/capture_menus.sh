@@ -18,6 +18,14 @@
 #   bash capture_menus.sh --here                # 已在 GUI 会话 Terminal 内，直接执行
 #   bash capture_menus.sh --close-terminal      # 关掉本脚本开过的 Terminal 窗口
 #
+# --hide-off 模式（2026-12-03 新增：关闭「隐藏 PhpStorm 原生书签界面」后的右键菜单）：
+#   bash capture_menus.sh --hide-off                 # H0 → H1 → 11 → 12/12b → 13 → H2
+#   bash capture_menus.sh --hide-off --only H1,11    # 单步重试（注意跳过 H0 时以现场状态为准）
+#   步骤：H0 归一成「勾选」并截图（09a）→ H1 切到「关闭隐藏」并截图（09b）
+#         11 行号区右键 / 12 项目视图右键(+12b 收藏子菜单) / 13 标签页右键(+13b 收藏子菜单)
+#         H2 把设置恢复成「勾选（默认）」并截图（14-settings-restored-on.png）
+#   产物目录带 -hideoff 后缀：~/favorites-e2e/screenshots/menus-hideoff-<ts>/
+#
 # 产物（固定路径，便于 SSH 侧轮询 / 下载）：
 #   ~/favorites-e2e/screenshots/menus-<ts>/*.png      截图
 #   ~/favorites-e2e/screenshots/menus-<ts>/steps.tsv  每步结果（id / 文件 / ok|fail / 备注）
@@ -30,6 +38,10 @@
 #   04 项目视图右键(+04b 子菜单)  05 底部导航栏右键    06 收藏树节点右键
 #   07 添加收藏「作用域+分组」弹窗  08 添加助记收藏「选择助记符」弹窗
 #   09 设置 → 工具 → Favorites     10 工具窗口整体
+#
+# hide-off 模式额外步骤（--hide-off）：
+#   H0 归一成勾选(截 09a)  H1 关掉「隐藏原生书签界面」(截 09b)  11 行号区右键(+11b 子菜单)
+#   12 项目视图右键(+12b 收藏子菜单)  13 标签页右键(+13b 收藏子菜单)  H2 恢复勾选(截 14)
 #
 # 注意：
 #   - 每个动作后先截图再 Esc 关闭菜单（Esc 两次），保证截图里菜单/弹窗还在画面上；
@@ -58,6 +70,7 @@ HERE=0
 WAIT=1
 CLOSE_ONLY=0
 ONLY=""
+HIDEOFF=0
 WAIT_TIMEOUT="${MENU_WAIT_TIMEOUT:-900}"
 
 while [ $# -gt 0 ]; do
@@ -65,9 +78,10 @@ while [ $# -gt 0 ]; do
         --here) HERE=1; shift ;;
         --no-wait) WAIT=0; shift ;;
         --close-terminal) CLOSE_ONLY=1; shift ;;
+        --hide-off) HIDEOFF=1; shift ;;
         --only) ONLY="$(printf '%s' "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --timeout) WAIT_TIMEOUT="$2"; shift 2 ;;
-        -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,52p' "$0"; exit 0 ;;
         *) pk_err "未知参数: $1"; exit 2 ;;
     esac
 done
@@ -77,11 +91,14 @@ done
 # ////////////////  路径与常量  start  //////////////////
 
 TS="${PK_MENUS_TS:-$(date -u +%Y%m%dT%H%M%SZ)}"
-OUT_DIR="${PK_MENUS_DIR:-$HOME/favorites-e2e/screenshots/menus-$TS}"
-RUN_LOG="${PK_MENUS_LOG:-$HOME/favorites-e2e/capture-menus-$TS.log}"
-RC_FILE="${PK_MENUS_RC:-$HOME/favorites-e2e/capture-menus-$TS.rc}"
-DONE_FILE="${PK_MENUS_DONE:-$HOME/favorites-e2e/capture-menus-$TS.done}"
-LAUNCHER="$HOME/favorites-e2e/capture-menus-$TS.command"
+# hide-off 模式的产物统一带 -hideoff 后缀，避免和默认（隐藏=开）那一轮混在一个目录里
+SUFFIX=""
+[ "$HIDEOFF" -eq 1 ] && SUFFIX="-hideoff"
+OUT_DIR="${PK_MENUS_DIR:-$HOME/favorites-e2e/screenshots/menus$SUFFIX-$TS}"
+RUN_LOG="${PK_MENUS_LOG:-$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.log}"
+RC_FILE="${PK_MENUS_RC:-$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.rc}"
+DONE_FILE="${PK_MENUS_DONE:-$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.done}"
+LAUNCHER="$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.command"
 WINDOW_TAG="capture-menus"
 TMP="${TMPDIR:-/tmp/}menus-tmp-$TS"
 TMP="${TMP%/}"
@@ -108,7 +125,20 @@ FB_FAV_BTN="278,186"
 HOVER_TAB="${PK_HOVER_TAB:-58,560}"     # 编辑器标签页右键菜单里「收藏 >」（相对标签锚点）
 HOVER_PROJ="${PK_HOVER_PROJ:-116,777}"  # 项目视图右键菜单里「收藏 >」（相对文件节点锚点）
 
-EXEC_ORDER="01 02 03 05 06 10 04 07 08 09"
+# --hide-off 模式专用 hover 偏移（2026-12-03 实测：关闭隐藏后菜单项数量与隐藏=开 时一致，
+# 差别只在文案多「（Favorites）」后缀，所以「收藏（Favorites） >」的行位置与默认值相同）
+#   行号区菜单没有「收藏」子菜单（插件两项是一级项）→ 留空，不展开
+#   标签页锚点 (812,108) → 「收藏（Favorites） >」行在 (870,667) → 偏移 58,560
+#   项目视图锚点 (380,193) → 「收藏（Favorites） >」行在 (496,968) → 偏移 116,775
+HOVER_GUTTER_OFF="${PK_HOVER_GUTTER:-}"                     # 行号区：无子菜单，留空
+HOVER_TAB_OFF="${PK_HOVER_TAB_OFF:-$HOVER_TAB}"             # 标签页 → 「收藏（Favorites） >」
+HOVER_PROJ_OFF="${PK_HOVER_PROJ_OFF:-$HOVER_PROJ}"          # 项目视图 → 「收藏（Favorites） >」
+
+if [ "$HIDEOFF" -eq 1 ]; then
+    EXEC_ORDER="H0 H1 11 12 13 H2"
+else
+    EXEC_ORDER="01 02 03 05 06 10 04 07 08 09"
+fi
 
 # ////////////////  路径与常量  end  //////////////////
 
@@ -244,6 +274,438 @@ see_settings_window() {
     mwarn win "未找到「设置」窗口（window-index 0..4）"
     return 1
 }
+
+# ////////////////  hide-off 模式：设置页「隐藏 PhpStorm 原生书签界面」开关  start  //////////////////
+# 说明（2026-12-03 实测）：该开关是 JCheckBox，AX 里 role=checkbox、value='1'(勾选)/'0'(未勾选)，
+#   bounds 覆盖整行文字（约 487px 宽），因此点「左边 12px」才落在方框本体上。
+#   勾选/取消后必须点「应用(A)」才会触发 FavoritesConfigurable.apply() →
+#   FavoritesNativeIntegration.applyOrRestore()（运行期立即隐藏/恢复原生书签界面，不用重启）。
+
+SETTINGS_SEE=""   # 最近一次「设置」窗口的 AX 快照路径
+
+# 点一下编辑器标签页，把真实键盘焦点交回 IDE
+# 为什么需要（2026-12-03 实测）：脚本自身的 Terminal 窗口是最前台时，光靠 AppleScript
+#   `set frontmost to true` 经常只把 IDE 抬到「前台应用」却不给键盘焦点，Cmd+, 连续 3 次打空；
+#   而 `click --foreground` 真正激活 IDE 后再发 Cmd+, 就能稳定打开设置。
+ide_focus_click() {
+    local bx="" by="" bw="" bh=""
+    see_now "$TMP/focus-tab.json" || return 1
+    read -r bx by bw bh <<<"$(elem_box "$TMP/focus-tab.json" '^a\.php$' max_y=128 max_h=60 max_w=200)" || true
+    if [ -n "${bx:-}" ]; then
+        lc_at "$((bx + bw / 2))" "$((by + bh / 2))"
+    else
+        lc_at "${FB_TAB%,*}" "${FB_TAB#*,}"
+    fi
+    sleep_s 0.5
+}
+
+# 通过 System Events 按窗口名拿「设置」窗口的几何（x y w h）；不存在返回 1
+# 为什么不用 AX 找窗口（2026-12-03 实测）：Java/Swing 的 AX 只暴露「当前有焦点的那个窗口」，
+#   设置窗弹出来但没拿到焦点时 `peekaboo see --window-index 0..4` 根本看不到它
+#   （表现为「设置明明开着，脚本却报没打开」，右键还会打在设置窗上）。System Events 能稳定列出它。
+settings_geom() {
+    local out
+    out="$(os_applescript "tell application \"System Events\"
+tell process \"phpstorm\"
+try
+set w to (first window whose name contains \"设置\")
+set p to position of w
+set sz to size of w
+return ((item 1 of p) as string) & \" \" & ((item 2 of p) as string) & \" \" & ((item 1 of sz) as string) & \" \" & ((item 2 of sz) as string)
+end try
+return \"none\"
+end tell
+end tell" 2>/dev/null)"
+    case "$out" in
+        ''|*none*) return 1 ;;
+    esac
+    printf '%s\n' "$out"
+}
+
+# 把「设置」窗口点一下标题栏给它焦点（不落在任何控件上）
+# 三步：① System Events 拿几何 → ② 点标题栏正中（x+w/2, y+12）→ ③ 等焦点生效
+settings_focus() {
+    local geom x="" y="" w="" h=""
+    geom="$(settings_geom)" || return 1
+    read -r x y w h <<<"$geom" || return 1
+    [ -n "${x:-}" ] || return 1
+    lc_at "$((x + w / 2))" "$((y + 12))"
+    sleep_s 0.9
+    return 0
+}
+
+# 用菜单栏打开设置（真实鼠标点击，比 Cmd+, 稳：不受键盘焦点/键注入丢失影响）
+# 实测：必须「先点开 PhpStorm 菜单 → 等菜单展开 → 再点菜单项」，一条 AppleScript 直接点菜单项会失败
+settings_menu_open() {
+    os_activate_ide >/dev/null 2>&1 || true
+    os_applescript "tell application \"System Events\" to tell process \"phpstorm\" to click menu bar item \"PhpStorm\" of menu bar 1" >/dev/null 2>&1 || return 1
+    sleep_s 0.9
+    os_applescript "tell application \"System Events\" to tell process \"phpstorm\" to click menu item \"设置…\" of menu 1 of menu bar item \"PhpStorm\" of menu bar 1" >/dev/null 2>&1 || return 1
+    sleep_s 1.8
+    return 0
+}
+
+# 关闭挡在前面的「设置」窗口：右键锚点落在设置窗口上时，截图会拍成设置页而不是菜单
+# （2026-12-03 实测事故：设置窗其实已经开着但没焦点，11/12/13 的右键全打在设置窗上，
+#   三张图都拍成了设置页）
+ensure_no_settings() {
+    local win n i
+    win="$(os_ui_windows 2>/dev/null)"
+    # ① 设置窗口：会盖住右键锚点，必须先给它焦点再关（不给焦点时 Esc 只落到主窗口，关不掉）
+    case "$win" in
+        *设置*|*Settings*)
+            mwarn clean "检测到「设置」窗口挡在前面，先给它焦点再关掉"
+            settings_focus >/dev/null 2>&1 || true
+            os_press_esc
+            sleep_s 1.0
+            win="$(os_ui_windows 2>/dev/null)"
+            case "$win" in
+                *设置*|*Settings*)
+                    mwarn clean "设置窗口仍在，点「取消」兜底"
+                    settings_focus >/dev/null 2>&1 || true
+                    if see_settings_window "$TMP/clean-settings.json"; then
+                        click_ax_label "$TMP/clean-settings.json" '^取消$' || os_press_esc
+                        sleep_s 1.0
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+    # ② 其它多余窗口（查找操作弹窗/转到行/助记符对话框…）：窗口数 > 1 就先 Esc 清两轮
+    n="$(os_applescript "tell application \"System Events\" to tell process \"phpstorm\" to return (count of windows)" 2>/dev/null)"
+    case "${n:-0}" in
+        ''|*[!0-9]*) n=0 ;;
+    esac
+    if [ "$n" -gt 1 ]; then
+        mwarn clean "IDE 有 $n 个窗口（多了非主窗口），Esc 清场：$(os_ui_windows 2>/dev/null | tr '\n' ' ')"
+        i=0
+        while [ "$i" -lt 3 ]; do
+            i=$((i + 1))
+            os_press_esc
+            sleep_s 0.8
+            n="$(os_applescript "tell application \"System Events\" to tell process \"phpstorm\" to return (count of windows)" 2>/dev/null)"
+            case "${n:-0}" in
+                ''|*[!0-9]*) n=0 ;;
+            esac
+            [ "$n" -le 1 ] && break
+        done
+    fi
+    os_activate_ide >/dev/null 2>&1 || true
+    return 0
+}
+
+# 打开设置窗口并让 AX 能看到它；成功时把快照写进 SETTINGS_SEE
+# 方法顺序：① 已开着→点标题栏给焦点；② 菜单栏 PhpStorm > 设置…；③ Cmd+,
+open_settings_window() {
+    local i=0 out
+    while [ "$i" -lt 4 ]; do
+        i=$((i + 1))
+        # ① 已经开着（可能没有焦点）
+        if settings_focus; then
+            out="$TMP/settings-open-$i.json"
+            if see_settings_window "$out"; then
+                SETTINGS_SEE="$out"
+                minfo settings "设置窗口已就绪（method=已开+点标题栏 attempt=${i}）"
+                return 0
+            fi
+        fi
+        os_activate_ide >/dev/null 2>&1 || true
+        ide_focus_click >/dev/null 2>&1 || true
+        if [ "$i" -le 2 ]; then
+            settings_menu_open >/dev/null 2>&1 || mwarn settings "菜单栏 PhpStorm > 设置… 点击失败（第 $i 次）"
+            sleep_s 0.8
+        else
+            os_keycode 43 "cmd"          # Cmd+, 兜底
+            sleep_s 1.5
+        fi
+        settings_focus >/dev/null 2>&1 || true
+        sleep_s 0.4
+        out="$TMP/settings-open-$i.json"
+        if see_settings_window "$out"; then
+            SETTINGS_SEE="$out"
+            minfo settings "设置窗口已打开（method=菜单/Cmd+, attempt=${i}）"
+            return 0
+        fi
+        mwarn settings "第 $i 次没能打开设置窗口"
+        sleep_s 0.8
+    done
+    return 1
+}
+
+# 按 AX 标签点击（元素级 click 可用时优先，失败退回 bounds 中心坐标）
+# 用法：click_ax_label <see.json> <label正则>
+click_ax_label() {
+    local json="$1" rx="$2" x="" y="" w="" h=""
+    [ -f "$json" ] || return 1
+    # GUI 会话优先元素级点击：设置窗口位置会被别的会话带偏，按快照坐标点会点歪
+    # （实测把「应用(A)」点成「取消」，设置被回滚 → 假成功）
+    if [ "${PK_SR:-0}" = "1" ]; then
+        ax_click_label "$json" "$rx" && return 0
+    fi
+    read -r x y w h <<<"$(elem_box "$json" "$rx")" || true
+    [ -n "${x:-}" ] || return 1
+    lc_at "$((x + w / 2))" "$((y + h / 2))"
+}
+
+# 读「隐藏 PhpStorm 原生书签界面」复选框：输出 "x y w h value"；找不到返回 3
+cb_state() {
+    local json="$1"
+    [ -f "$json" ] || return 3
+    python3 - "$json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding='utf-8') as fh:
+    d = json.load(fh)
+d = d.get('data') or d
+KEY = '隐藏 PhpStorm 原生书签界面'
+for e in d.get('ui_elements') or []:
+    role = (e.get('role') or '') + (e.get('ax_role') or '')
+    if 'check' not in role.lower():
+        continue
+    label = ' '.join(str(e.get(k) or '') for k in ('label', 'title', 'description'))
+    if KEY not in label:
+        continue
+    b = e.get('bounds') or {}
+    x, y = int(b.get('x', 0)), int(b.get('y', 0))
+    w, h = int(b.get('width', 0)), int(b.get('height', 0))
+    if w <= 0 or h <= 0:
+        continue
+    print('%d %d %d %d %s' % (x, y, w, h, str(e.get('value'))))
+    sys.exit(0)
+sys.exit(3)
+PY
+}
+
+# 进「设置 → 工具 → Favorites」页：先看当前快照；不在就「搜索框输入 Favorites → 点结果节点」
+# 成功后 SETTINGS_SEE 指向命中设置页的快照；返回 0/1
+settings_goto_favorites() {
+    local attempt=0 json sx sy sw sh fx fy fw fh
+    json="$SETTINGS_SEE"
+    if [ -n "$json" ] && [ -f "$json" ] && ax_has_label "$json" '隐藏 PhpStorm 原生书签界面'; then
+        minfo settings "已在 Favorites 设置页"
+        return 0
+    fi
+    while [ "$attempt" -lt 2 ]; do
+        attempt=$((attempt + 1))
+        sx=""; sy=""; sw=""; sh=""
+        read -r sx sy sw sh <<<"$(elem_box "$json" '^搜索$' min_x=480 min_y=150 max_y=320)" || true
+        if [ -z "${sx:-}" ]; then
+            mwarn settings "未找到设置搜索框（attempt=${attempt}）"
+            return 1
+        fi
+        minfo settings "设置搜索框 at $((sx + sw / 2)),$((sy + sh / 2))"
+        lc_at "$((sx + sw / 2))" "$((sy + sh / 2))"
+        sleep_s 0.4
+        os_keycode 0 "cmd"             # Cmd+A 选中旧词
+        sleep_s 0.15
+        os_keycode 51 ""               # Backspace 清空
+        sleep_s 0.2
+        os_copy_text "Favorites"
+        os_keycode 9 "cmd"             # Cmd+V 粘贴
+        sleep_s 1.3
+        if ! see_settings_window "$TMP/settings-search.json"; then
+            mwarn settings "搜索后抓不到设置窗口（attempt=${attempt}）"
+            continue
+        fi
+        SETTINGS_SEE="$TMP/settings-search.json"
+        fx=""; fy=""; fw=""; fh=""
+        read -r fx fy fw fh <<<"$(elem_box "$SETTINGS_SEE" '^Favorites$' min_x=495 max_x=730 min_y=200)" || true
+        if [ -z "${fx:-}" ]; then
+            mwarn settings "搜索结果里没找到 Favorites 节点（attempt=${attempt}）"
+            continue
+        fi
+        minfo settings "搜索结果节点 Favorites at $((fx + fw / 2)),$((fy + fh / 2))"
+        lc_at "$((fx + fw / 2))" "$((fy + fh / 2))"
+        sleep_s 1.5
+        if see_settings_window "$TMP/settings-fav.json"; then
+            SETTINGS_SEE="$TMP/settings-fav.json"
+            if ax_has_label "$SETTINGS_SEE" '隐藏 PhpStorm 原生书签界面'; then
+                minfo settings "已进入 Favorites 设置页（attempt=${attempt}）"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+# 关闭设置窗口（已应用后点「确定」，保证落盘）；关掉后校验窗口消失
+# 实测坑：设置窗没焦点时第一次点击只起「激活窗口」作用，所以按「确定 → 取消 → Esc」逐级重试
+close_settings_window() {
+    local i=0
+    while [ "$i" -lt 3 ]; do
+        i=$((i + 1))
+        settings_focus >/dev/null 2>&1 || true
+        if see_settings_window "$TMP/settings-close-$i.json"; then
+            SETTINGS_SEE="$TMP/settings-close-$i.json"
+            if [ "$i" -le 2 ]; then
+                click_ax_label "$SETTINGS_SEE" '^确定$' || click_ax_label "$SETTINGS_SEE" '^取消$' || os_press_esc
+            else
+                os_press_esc
+            fi
+        else
+            minfo settings "设置窗口已关闭"
+            return 0
+        fi
+        sleep_s 1.2
+        if ! see_settings_window "$TMP/settings-closed.json"; then
+            minfo settings "设置窗口已关闭（第 $i 次动作）"
+            return 0
+        fi
+        mwarn settings "设置窗口仍在（第 $i 次动作）"
+    done
+    return 1
+}
+
+# 读持久化设置文件里「隐藏 PhpStorm 原生书签界面」的真实值（true/false）
+# 为什么需要（2026-12-03 实测事故）：只回读 AX 复选框的 value 会「假成功」——
+#   ① 复选框 value=1 只代表界面勾上了，没点成「应用(A)」时设置并未生效；
+#   ② 复核用的 see_settings_window 失败时 SETTINGS_SEE 仍指向旧快照，读到的还是旧值。
+#   设置文件才是「已应用并落盘」的地面真相：勾选(默认 true) 时 IDEA 会把该 option 删掉。
+hide_native_xml() {
+    local f="$IDE_CFG/options/favorites.settings.xml"
+    # 输出与 AX 复选框同一套口径：1=勾选（默认，IDEA 不写该 option）/ 0=未勾选（写 value="false"）
+    if [ ! -f "$f" ]; then
+        printf '1\n'
+        return 0
+    fi
+    if grep -q 'hideNativeBookmarks" value="false"' "$f"; then
+        printf '0\n'
+    else
+        printf '1\n'
+    fi
+}
+
+# 等设置文件变成期望值（IDEA 落盘有 1~3s 延迟），最多等 8s；成功返回 0
+wait_hide_native_xml() {
+    local want="$1" i=0 got=""
+    while [ "$i" -lt 8 ]; do
+        i=$((i + 1))
+        got="$(hide_native_xml)"
+        [ "$got" = "$want" ] && return 0
+        sleep_s 1.0
+    done
+    mwarn hide "设置文件里仍是 hideNativeBookmarks=${got}（期望 ${want}）"
+    return 1
+}
+
+# 用最新快照点复选框，直到 AX value 变成 want（最多 2 次）
+click_checkbox_to() {
+    local want="$1" x="" y="" w="" h="" cur="" i=0
+    while [ "$i" -lt 2 ]; do
+        i=$((i + 1))
+        settings_focus >/dev/null 2>&1 || true
+        see_settings_window "$TMP/cb-fresh-$i.json" || return 1
+        SETTINGS_SEE="$TMP/cb-fresh-$i.json"
+        read -r x y w h cur <<<"$(cb_state "$SETTINGS_SEE")" || return 1
+        [ "$cur" = "$want" ] && return 0
+        minfo hide "第 $i 次点复选框（现值=${cur} 目标=${want}）at $((x + 12)),$((y + h / 2))"
+        lc_at "$((x + 12))" "$((y + h / 2))"
+        sleep_s 0.8
+        see_settings_window "$TMP/cb-after-$i.json" || continue
+        SETTINGS_SEE="$TMP/cb-after-$i.json"
+        read -r x y w h cur <<<"$(cb_state "$SETTINGS_SEE")" || continue
+        minfo hide "点击后复选框 value=${cur}"
+        [ "$cur" = "$want" ] && return 0
+    done
+    return 1
+}
+
+# 点「应用(A)」（元素级点击，坐标随最新快照走）；失败退回「确定」
+apply_settings() {
+    local i=0
+    while [ "$i" -lt 2 ]; do
+        i=$((i + 1))
+        if click_ax_label "$SETTINGS_SEE" '^应用'; then
+            sleep_s 1.6
+            return 0
+        fi
+        mwarn hide "第 $i 次没点到「应用(A)」，重新抓快照"
+        settings_focus >/dev/null 2>&1 || true
+        see_settings_window "$TMP/cb-apply-$i.json" && SETTINGS_SEE="$TMP/cb-apply-$i.json"
+    done
+    mwarn hide "找不到「应用(A)」，改用「确定」"
+    click_ax_label "$SETTINGS_SEE" '^确定$'
+}
+
+# 把开关切到目标值（want=0 关闭 / 1 勾选），应用并**以设置文件为准**验证，再截图
+# 用法：set_hide_native <want> <截图png> <步骤id> <切换前截图png|空>
+set_hide_native() {
+    local want="$1" png="$2" sid="$3" before_png="${4:-}"
+    local x="" y="" w="" h="" cur="" xmlcur="" ok=0
+    SETTINGS_SEE=""
+    if ! open_settings_window; then
+        merr hide "设置窗口始终打不开，无法切换「隐藏 PhpStorm 原生书签界面」（${sid} 记未捕获）"
+        return 1
+    fi
+    if ! settings_goto_favorites; then
+        merr hide "未进入 Favorites 设置页（${sid} 记未捕获）"
+        return 1
+    fi
+    if ! read -r x y w h cur <<<"$(cb_state "$SETTINGS_SEE")"; then
+        merr hide "AX 里读不到「隐藏 PhpStorm 原生书签界面」复选框"
+        return 1
+    fi
+    xmlcur="$(hide_native_xml)"
+    minfo hide "切换前：AX value=${cur} / 设置文件=${xmlcur}（目标 value=${want}）bounds=${x},${y} ${w}x${h}"
+    if [ -n "$before_png" ]; then
+        if snap "$before_png"; then
+            record "${sid}-before" "$(basename "$before_png")" ok "AX=${cur} xml=${xmlcur}（切换前）"
+        fi
+    fi
+    if [ "$cur" = "$want" ] && [ "$xmlcur" = "$want" ]; then
+        minfo hide "已是目标状态（AX=${cur} xml=${xmlcur}），无需切换"
+        if snap "$png"; then
+            record "$sid" "$(basename "$png")" ok "AX=${cur} xml=${xmlcur} 已是目标状态，未切换 size=$(file_size "$png")"
+        else
+            record "$sid" "$(basename "$png")" fail "screencapture 失败"
+        fi
+        close_settings_window
+        return 0
+    fi
+    # ① 界面先切到目标态
+    if ! click_checkbox_to "$want"; then
+        merr hide "点复选框后 AX 仍不是 ${want}"
+        close_settings_window
+        return 1
+    fi
+    # ② 应用(A)
+    apply_settings
+    # ③ 以设置文件为准验证「真的生效了」，窗口还要在（窗口没了=点歪了）
+    if wait_hide_native_xml "$want"; then
+        ok=1
+    fi
+    if see_settings_window "$TMP/cb-applied.json"; then
+        SETTINGS_SEE="$TMP/cb-applied.json"
+    else
+        mwarn hide "应用后设置窗口不见了（点击可能落在别处）"
+        ok=0
+    fi
+    # ④ 截图（此时复选框已是目标态）
+    if snap "$png"; then
+        if [ "$ok" -eq 1 ]; then
+            record "$sid" "$(basename "$png")" ok "应用后 AX=${want} xml=$(hide_native_xml) size=$(file_size "$png")"
+        else
+            record "$sid" "$(basename "$png")" fail "应用后未落到设置文件（xml=$(hide_native_xml)）size=$(file_size "$png")"
+        fi
+    else
+        record "$sid" "$(basename "$png")" fail "screencapture 失败"
+    fi
+    close_settings_window
+    [ "$ok" -eq 1 ]
+}
+
+# 确认开关当前状态（只读，不修改）；成功时打印 value 并返回 0
+probe_hide_native() {
+    local x="" y="" w="" h="" cur=""
+    SETTINGS_SEE=""
+    open_settings_window || return 1
+    settings_goto_favorites || return 1
+    read -r x y w h cur <<<"$(cb_state "$SETTINGS_SEE")" || return 1
+    printf '%s\n' "$cur"
+    return 0
+}
+# ////////////////  hide-off 模式：设置开关  end  //////////////////
 
 # 工具窗口是否已在显示（按 AX 里的稳定节点文案判断）
 window_has() {
@@ -717,6 +1179,225 @@ step_10() {
     record 10 "$(basename "$png")" ok "$note"
 }
 
+# ////////////////  hide-off 模式步骤（H0/H1/11/12/13/H2）  start  //////////////////
+
+# 锚点小区域截图：用来证明「菜单真的在锚点弹出来了」
+# 说明：右键菜单是独立 NSMenu 窗口，AX 看不到；如果右键打在别的东西上（例如挡在前面的设置窗口），
+#   全屏图的字节也会变（设置页被点了一下），原来的 snap_changed 挡不住这种假成功。
+#   所以取锚点周围一小块，右键前后各截一次：菜单弹出时这块画面必然变化。
+region_snap() {
+    local out="$1" x="$2" y="$3" w="${4:-280}" h="${5:-180}"
+    [ "$x" -lt 0 ] && x=0
+    [ "$y" -lt 0 ] && y=0
+    [ "$((x + w))" -gt 1920 ] && w=$((1920 - x))
+    [ "$((y + h))" -gt 1080 ] && h=$((1080 - y))
+    screencapture -x -R"${x},${y},${w},${h}" "$out" >/dev/null 2>&1
+    [ -s "$out" ]
+}
+
+# 统一的「右键 → 校验菜单真的弹出 → 截图」流程（最多 2 次尝试）
+# 用法：menu_capture <步骤id> <png> <x> <y> [备注前缀]
+# 成功（锚点区域在右键后发生变化）返回 0，并把注释放进 MENU_NOTE
+MENU_NOTE=""
+menu_capture() {
+    local sid="$1" png="$2" px="$3" py="$4" prefix="${5:-anchor=$3,$4}"
+    local attempt=1 ok=0
+    while [ "$attempt" -le 2 ]; do
+        ensure_no_settings
+        os_activate_ide >/dev/null 2>&1 || true
+        snap "$TMP/before-$sid.png"
+        region_snap "$TMP/reg-before-$sid.png" "$((px - 6))" "$((py - 6))"
+        rc_at "$px" "$py"
+        region_snap "$TMP/reg-after-$sid.png" "$((px - 6))" "$((py - 6))"
+        if snap "$png" && snap_changed "$TMP/reg-before-$sid.png" "$TMP/reg-after-$sid.png"; then
+            ok=1
+            break
+        fi
+        mwarn "step$sid" "第 $attempt 次右键后锚点区域没变化（菜单没弹出）→ Esc 后重试"
+        menu_close
+        sleep_s 1.0
+        os_activate_ide >/dev/null 2>&1 || true
+        attempt=$((attempt + 1))
+    done
+    if [ "$ok" -eq 1 ]; then
+        MENU_NOTE="$prefix size=$(file_size "$png") attempts=$attempt menu=yes"
+        return 0
+    fi
+    MENU_NOTE="$prefix size=$(file_size "$png") attempts=$attempt menu=NO（锚点区域右键前后完全一致）"
+    return 1
+}
+
+# H0 先把开关归一成「勾选（默认，value=1）」并截图 —— 这是「隐藏原生书签界面=开」的基线
+# 说明（2026-12-03 实测）：每次跑 --hide-off 都从「勾选」出发、到「勾选」收尾，
+#   这样 H1 那一步的「取消勾选 + 应用」一定会真正触发 applyOrRestore()（运行期恢复原生动作），
+#   不依赖机器上残留的开关状态。
+step_H0() {
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    if set_hide_native 1 "$OUT_DIR/09a-settings-hide-on.png" H0 ""; then
+        minfo H0 "「隐藏 PhpStorm 原生书签界面」= 勾选（value=1）已确认（基线）"
+        return 0
+    fi
+    merr H0 "归一成「勾选」失败，后续结论可能不可信"
+    return 1
+}
+
+# H1 把「隐藏 PhpStorm 原生书签界面」切到「关闭」（value=0）
+# 预期：切之前是勾选（value=1）；取消勾选 + 应用后 value=0，运行期原生书签动作恢复显示
+step_H1() {
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    if set_hide_native 0 "$OUT_DIR/09b-settings-hide-off.png" H1 ""; then
+        minfo H1 "「隐藏 PhpStorm 原生书签界面」= 关闭（value=0）已确认"
+        return 0
+    fi
+    merr H1 "切到「关闭」失败，后续 11/12/13 拍到的可能仍是隐藏=开 的状态"
+    return 1
+}
+
+# 11 行号区（gutter）右键 —— 关闭「隐藏原生书签界面」后
+# 预期：原生书签组（添加书签/编辑书签/切换书签/删除助记符/按助记符切换…）
+#       与插件的「添加收藏（Favorites）」「添加助记收藏（Favorites）」同时出现
+step_11() {
+    local png="$OUT_DIR/11-gutter-menu-hide-off.png"
+    local png_b="$OUT_DIR/11b-gutter-submenu-hide-off.png"
+    local bx="" by="" bw="" bh="" px py hpt
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    see_now "$TMP/see-11.json"
+    if [ -f "$TMP/see-11.json" ]; then
+        read -r bx by bw bh <<<"$(elem_box "$TMP/see-11.json" 'a\.php 的编辑器')" || true
+    fi
+    if [ -n "${bx:-}" ] && [ "${bw:-0}" -gt 0 ] 2>/dev/null; then
+        px=$((bx - 45))                # 编辑器左边界往左 45px = 行号区
+        py=$((by + 250))
+    else
+        px="${FB_GUTTER%,*}"; py="${FB_GUTTER#*,}"
+    fi
+    minfo step11 "gutter anchor=$px,$py (editor box=${bx:-?},${by:-?} ${bw:-?}x${bh:-?})"
+    if menu_capture 11 "$png" "$px" "$py"; then
+        record 11 "$(basename "$png")" ok "$MENU_NOTE"
+    else
+        record 11 "$(basename "$png")" fail "$MENU_NOTE"
+        menu_close
+        return 1
+    fi
+
+    # 11b（可选）：原生「书签 >」/「收藏 >」是子菜单时，hover 展开再补一张
+    if hpt="$(offset_pt "$px" "$py" "$HOVER_GUTTER_OFF")"; then
+        minfo step11b "hover 子菜单 at $hpt (offset=$HOVER_GUTTER_OFF)"
+        hover_at "${hpt%,*}" "${hpt#*,}"
+        sleep_s "$MENU_SETTLE"
+        if snap "$png_b" && snap_changed "$png" "$png_b"; then
+            record 11b "$(basename "$png_b")" ok "hover=$hpt size=$(file_size "$png_b")"
+        else
+            record 11b "$(basename "$png_b")" fail "hover=$hpt 子菜单未展开（与 11 相同或空图）"
+        fi
+    else
+        record 11b "$(basename "$png_b")" skip "未配置 HOVER_GUTTER_OFF（行号区菜单没有需要展开的子菜单）"
+    fi
+    menu_close
+}
+
+# 12 项目视图 a.php 右键 + 12b 展开「收藏 >」—— 关闭「隐藏原生书签界面」后
+# 预期：原生「书签 >」与插件「收藏（Favorites） >」同屏，且 12b 子菜单仍只有两项（带（Favorites）后缀）
+step_12() {
+    local png="$OUT_DIR/12-project-view-menu-hide-off.png"
+    local png_b="$OUT_DIR/12b-project-view-favorites-submenu-hide-off.png"
+    local bx="" by="" bw="" bh="" px py hpt
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    ensure_project_window
+    see_now "$TMP/see-12.json"
+    if [ -f "$TMP/see-12.json" ]; then
+        read -r bx by bw bh <<<"$(elem_box "$TMP/see-12.json" '^a\.php$' min_x=320 max_x=700 max_y=300)" || true
+    fi
+    if [ -n "${bx:-}" ]; then px=$((bx + bw / 2)); py=$((by + bh / 2))
+    else px="${FB_PROJTREE%,*}"; py="${FB_PROJTREE#*,}"; fi
+    minfo step12 "project-view anchor=$px,$py"
+    if menu_capture 12 "$png" "$px" "$py"; then
+        record 12 "$(basename "$png")" ok "$MENU_NOTE"
+    else
+        record 12 "$(basename "$png")" fail "$MENU_NOTE"
+        menu_close
+        return 1
+    fi
+
+    if hpt="$(offset_pt "$px" "$py" "$HOVER_PROJ_OFF")"; then
+        minfo step12b "hover 收藏 at $hpt (offset=$HOVER_PROJ_OFF)"
+        hover_at "${hpt%,*}" "${hpt#*,}"
+        sleep_s "$MENU_SETTLE"
+        if snap "$png_b" && snap_changed "$png" "$png_b"; then
+            record 12b "$(basename "$png_b")" ok "hover=$hpt size=$(file_size "$png_b")"
+        else
+            record 12b "$(basename "$png_b")" fail "hover=$hpt 子菜单未展开（与 12 相同或空图）"
+        fi
+    else
+        record 12b "$(basename "$png_b")" skip "未配置 HOVER_PROJ_OFF"
+    fi
+    menu_close
+    ensure_fav_window
+    sleep_s 0.6
+}
+
+# 13 编辑器标签页右键 + 13b 展开「收藏 >」—— 关闭「隐藏原生书签界面」后
+# 预期：原生「书签 >」与插件「收藏（Favorites） >」同屏
+step_13() {
+    local png="$OUT_DIR/13-tab-menu-hide-off.png"
+    local png_b="$OUT_DIR/13b-tab-favorites-submenu-hide-off.png"
+    local bx="" by="" bw="" bh="" px py hpt
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    see_now "$TMP/see-13.json"
+    if [ -f "$TMP/see-13.json" ]; then
+        read -r bx by bw bh <<<"$(elem_box "$TMP/see-13.json" '^a\.php$' max_y=128 max_h=60 max_w=200)" || true
+    fi
+    if [ -n "${bx:-}" ]; then px=$((bx + bw / 2)); py=$((by + bh / 2))
+    else px="${FB_TAB%,*}"; py="${FB_TAB#*,}"; fi
+    minfo step13 "tab anchor=$px,$py"
+    if menu_capture 13 "$png" "$px" "$py"; then
+        record 13 "$(basename "$png")" ok "$MENU_NOTE"
+    else
+        record 13 "$(basename "$png")" fail "$MENU_NOTE"
+        menu_close
+        return 1
+    fi
+
+    if hpt="$(offset_pt "$px" "$py" "$HOVER_TAB_OFF")"; then
+        minfo step13b "hover 收藏 at $hpt (offset=$HOVER_TAB_OFF)"
+        hover_at "${hpt%,*}" "${hpt#*,}"
+        sleep_s "$MENU_SETTLE"
+        if snap "$png_b" && snap_changed "$png" "$png_b"; then
+            record 13b "$(basename "$png_b")" ok "hover=$hpt size=$(file_size "$png_b")"
+        else
+            record 13b "$(basename "$png_b")" fail "hover=$hpt 子菜单未展开（与 13 相同或空图）"
+        fi
+    else
+        record 13b "$(basename "$png_b")" skip "未配置 HOVER_TAB_OFF"
+    fi
+    menu_close
+}
+
+# H2 把开关恢复成「勾选（默认，value=1）」并截图
+step_H2() {
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    if set_hide_native 1 "$OUT_DIR/14-settings-restored-on.png" H2 ""; then
+        minfo H2 "「隐藏 PhpStorm 原生书签界面」已恢复为勾选（默认）"
+        return 0
+    fi
+    merr H2 "恢复勾选失败：设置可能仍停在「关闭」，必须人工确认！"
+    return 1
+}
+
+# ////////////////  hide-off 模式步骤  end  //////////////////
+
 # ////////////////  步骤  end  //////////////////
 
 # ////////////////  步骤调度  start  //////////////////
@@ -791,6 +1472,10 @@ if [ "$HERE" -eq 0 ]; then
     if [ -n "$ONLY" ]; then
         PASS_ONLY="--only '$(printf '%s' "$ONLY" | tr ' ' ',')'"
     fi
+    PASS_MODE=""
+    if [ "$HIDEOFF" -eq 1 ]; then
+        PASS_MODE="--hide-off"
+    fi
     cat >"$LAUNCHER" <<LAUNCHER_EOF
 #!/bin/zsh
 # 由 capture_menus.sh 自动生成：在 GUI 会话的本地运行时里截图（Screen Recording 可用）
@@ -809,6 +1494,9 @@ export PK_MENUS_DONE='$DONE_FILE'
 export PK_SNAP_DELAY='${PK_SNAP_DELAY:-2.0}'
 export PK_HOVER_TAB='${HOVER_TAB}'
 export PK_HOVER_PROJ='${HOVER_PROJ}'
+export PK_HOVER_GUTTER='${HOVER_GUTTER_OFF}'
+export PK_HOVER_TAB_OFF='${HOVER_TAB_OFF}'
+export PK_HOVER_PROJ_OFF='${HOVER_PROJ_OFF}'
 export PK_MENU_SETTLE='${MENU_SETTLE}'
 cd '$SCRIPT_DIR' || exit 97
 {
@@ -819,7 +1507,7 @@ cd '$SCRIPT_DIR' || exit 97
     echo "start: \$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "-----------------------------"
 } >'$RUN_LOG' 2>&1
-bash '$SCRIPT' --here $PASS_ONLY >>'$RUN_LOG' 2>&1
+bash '$SCRIPT' --here $PASS_MODE $PASS_ONLY >>'$RUN_LOG' 2>&1
 rc=\$?
 {
     echo "-----------------------------"
@@ -857,7 +1545,7 @@ LAUNCHER_EOF
         sleep 5
         i=$((i + 5))
     done
-    pk_err "TIMEOUT: ${WAIT_TIMEOUT}s 内未出现 done 文件（$DONE_FILE）"
+    pk_err "TIMEOUT: ${WAIT_TIMEOUT}s 内未出现 done 文件（${DONE_FILE}）"
     exit 3
 fi
 
