@@ -34,11 +34,11 @@ import java.util.*
  *   加入 GLOBAL/SHARED 时写入绝对路径；项目外位置只能加入 GLOBAL/SHARED；
  * - 项目视图多选批量：只弹一次选择，全部加入同一「作用域+分组」。
  *
- * 1.4.x 原生书签快捷键接管：实现 [ScopedAddAction]，
- * **键盘快捷键入口**（如原生 ToggleBookmark 的 F11 键位）与 **Ctrl+点击行号区手势**不弹作用域选择，
- * 直接按指定作用域的目标分组切换；1.5.x 起目标分组取「该作用域上次使用的分组」，
- * 无记忆/记忆已删除则回退默认「收藏」；**菜单/工具栏/右键菜单/查找操作等**原入口行为不变
- * （1.7.2 起弹「作用域+分组」选择，见 [com.aogg.favorites.nativebookmarks.isKeyboardShortcutInvocation]）。
+ * 1.4.x 起实现 [ScopedAddAction]（固定作用域直达）：**Ctrl+点击行号区手势**不弹作用域选择，
+ * 直接按当前项目作用域的目标分组切换；1.5.x 起目标分组取「该作用域上次使用的分组」，
+ * 无记忆/记忆已删除则回退默认「收藏」。
+ * 1.8.9 起原生 `ToggleBookmark`（F11）**归还原生书签**，插件收藏改用自带键位 `Ctrl+Alt+F11`；
+ * **菜单/工具栏/右键菜单/查找操作等**入口一律弹「作用域+分组」选择（1.7.2 起统一）。
  */
 class AddAnonymousBookmarkAction : AnAction("添加收藏", "添加收藏", null), ScopedAddAction {
 

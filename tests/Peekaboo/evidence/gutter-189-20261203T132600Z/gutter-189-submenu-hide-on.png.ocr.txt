@@ -1,0 +1,131 @@
+PhpStorm
+文件
+编辑
+视图
+导航
+代码
+車构
+运行
+VCS
+窗口
+帮助
+口
+FavoritesE2E v
+版本控制
+WorkBuddy 5.11.3
+发现应用
+口
+Favorites
+排序：
+④ 新建任务
+十
+國
+② 助理 BETA
+专家•技能 连接器
+定时任务
+叩 资料库
+•项目（BETA
+26 发现
+最近
+继续
+确认能否读取 fast-input 项E 8小时前
+9小时前
+口项目收藏（4）
+口收藏（0）
+× 口B（3）
+≥ 口sub
+> php a.php
+Dc（0）
+~ 口A（1）
+> php a.php
+◎ 共享收藏（0）
+尚未配置共享项目（右键配置共享项目）
+~ ④全局收藏（0）
+口收藏（0）
+口规则匹配（0规则/0条）
+开发暴力猴插件控制xdebug：
+12小时前
+配置代理和暴力猴插件加载|23小时前
+查看更多（47）
+分组
+C fast-input-flutter
+总结历史对话与项目功能
+7小时前
+确认能否读取 fast-input
+8小时前
+继续
+9小时前
+排查网络连接问题
+6天前
+macOS 辅助功能授权失311月26日
+查看更多（15）
+c8 fast-input
+⑨
+询问是否使用云电脑
+P9
+手机自带暖手功能
+0 FavoritesE2E > php a.php
+© AService
+按添加顺序
+当前文件v
+D
+0
+php a.php
+十 Install an Agent
+◎
+Q
+A5入
+Q
+00。
+12月3日 周四 21:26
+11
+12 区
+13
+14
+16
+17
+18
+19
+20
+php b.php
+<？php
+// 收藏测试文件 A
+1个用法
+class AService
+1个用法
+public function heLLo（string $name）： string
+return
+"helLo
+收藏（收藏插件）
+$name；
+添加收藏
+添加助记收藏
+飞8F11
+公 F11
+自动换行
+配置自动换行
+um （array $items）： int
+外观
+Show Code Notes Icon
+Configure Code Notes..
+ns as $item）｛
+$item；
+配置装订区域图标..
+无用法
+public function map（array $items）： array
+$out
+［］；
+foreach
+（$items as $k => $v）｛
+$out［$k］ = $v * 2：
+return Sout；
+无用法
+public function filter（array $items）： array
+return array_filter（$items, function （$v） ｛
+自
+PHP:82
+20:1
+LF
+UTF-8
+艮 4个空格
+oi

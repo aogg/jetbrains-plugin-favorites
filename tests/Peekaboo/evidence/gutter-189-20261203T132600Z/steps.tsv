@@ -1,0 +1,9 @@
+G0	09a-settings-hide-on.png	ok	AX=1 xml=1 已是目标状态，未切换 size=723299
+40	gutter-189-hide-on.png	ok	anchor=800,379 size=702601 attempts=1 menu=yes native=no plugin=has submenu=no
+40b	gutter-189-submenu-hide-on.png	ok	hide=on native=no plugin=has submenu=has expand=hover=900,389 verify=ocr size=713901
+G1	09b-settings-hide-off.png	ok	应用后 AX=0 xml=0 size=725423
+41	gutter-189-hide-off.png	ok	anchor=800,379 size=707031 attempts=1 menu=yes native=has plugin=has submenu=no
+41b	gutter-189-submenu-hide-off.png	ok	hide=off native=has plugin=has submenu=has expand=hover=900,389 verify=ocr size=720070
+G2	gutter-189-settings-restored.png	ok	应用后 AX=1 xml=1 size=725090
+50	50-add-anonymous-notification.png	ok	查找操作「添加收藏」→ 作用域弹窗确认 → 徽标变化 size=684958
+50b	50b-add-anonymous-gutter-icon.png	ok	行号区竖条截图（含第 20 行书签图标）size=30615

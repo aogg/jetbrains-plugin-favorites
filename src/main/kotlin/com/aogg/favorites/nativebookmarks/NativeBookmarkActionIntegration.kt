@@ -1,12 +1,9 @@
 package com.aogg.favorites.nativebookmarks
 
-import com.aogg.favorites.action.ScopedAddAction
 import com.aogg.favorites.helper.FavoritesActionTexts
-import com.aogg.favorites.model.FavoriteScope
 import com.aogg.favorites.settings.FavoritesSettings
 import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
-import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.impl.ActionConfigurationCustomizer
@@ -19,8 +16,6 @@ import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.util.xmlb.XmlSerializerUtil
-import java.awt.event.InputEvent
-import java.awt.event.KeyEvent
 
 // =====================================================================================
 // 应用级持久化状态：已替换/已隐藏的原生动作 id 集合
@@ -107,55 +102,22 @@ class NativeBookmarkActionService {
 // =====================================================================================
 
 /**
- * 判断本次动作调用是否来自键盘快捷键（1.7.2 原生书签委托动作区分来源）
- *
- * 背景：原生书签动作被本插件接管后，同一个动作会从多种入口触发，语义要求不同：
- * - **键盘快捷键**（F11 / Ctrl+F11 等）：沿用原生"快捷键直达"约定——固定当前项目作用域、
- *   写入该作用域上次使用的分组，全程不弹「作用域+分组」选择；
- * - **菜单 / 工具栏 / 右键菜单 / 查找操作等**：与插件其它添加入口保持一致——弹
- *   [com.aogg.favorites.ui.ScopeGroupChooserPopup] 让用户选择「项目/共享/全局及各自列表」。
- *
- * 平台在 [AnActionEvent] 中同时提供 place 与 inputEvent：键盘快捷键调用通常携带 [KeyEvent]
- * （部分平台版本/入口会同时给出 [ActionPlaces.KEYBOARD_SHORTCUT] 位置），菜单点击则位置为
- * POPUP / MAIN_MENU / TOOLBAR 等且没有 [KeyEvent]。两者任一命中即按快捷键处理，
- * 以兼容 233 ~ 262 各版本对 place 取值的差异（IDE 升级后判定不会失灵）。
- *
- * @param place 动作触发位置（[AnActionEvent.getPlace]，可能为 null）
- * @param inputEvent 触发该动作的输入事件（[AnActionEvent.getInputEvent]，可能为 null）
- * @return true=键盘快捷键调用（固定作用域、不弹选择）；false=菜单/工具栏等普通调用（弹选择）
- */
-internal fun isKeyboardShortcutInvocation(place: String?, inputEvent: InputEvent?): Boolean {
-    // ////////////////  核心逻辑：输入事件与触发位置两个判据分别计算  start  ///////////
-    val byInputEvent = inputEvent is KeyEvent
-    val byPlace = place == ActionPlaces.KEYBOARD_SHORTCUT
-    // ////////////////  核心逻辑  end  ////////////////////////////////////////////
-
-    // ////////////////  返回：任一命中即视为键盘快捷键调用  start  ////////////////
-    return byInputEvent || byPlace
-    // ////////////////  返回  end  ////////////////////////////////////////////////
-}
-
-/**
  * 原生动作的委托动作：保留原生动作 id（用户键位映射不变），执行时转发到我们的动作
  *
- * 1.7.2 起按调用来源区分执行方式（同一原生动作会出现在快捷键/菜单/工具栏等多个位置）：
- * - 键盘快捷键（[isKeyboardShortcutInvocation]）：[fixedScope] 非空时按固定作用域直接执行
- *   （[ScopedAddAction.performWithFixedScope]，不弹「作用域+分组」选择，写入该作用域上次分组）；
- * - 菜单 / 工具栏 / 右键菜单 / 查找操作等其它来源：走普通 [AnAction.actionPerformed]，
- *   即弹「作用域+分组（项目/共享/全局及各自列表）」选择，不再无条件固定为当前项目作用域。
+ * 1.8.9 起不再有「按调用来源固定作用域」的分支：带添加语义的两个原生动作
+ * （`ToggleBookmark` F11 / `ToggleBookmarkWithMnemonic` ⇧F11）已归还原生书签，
+ * 剩余接管项都是「弹收藏列表 / 开关工具窗口 / 跳转助记符」类动作，行为与插件原入口完全一致，
+ * 菜单、工具栏、右键菜单、查找操作、键盘快捷键调用同一套转发逻辑。
  *
- * @param nativeActionId 被接管的原生动作 id（仅用于展示文案兜底）
+ * @param nativeActionId 被接管的原生动作 id（仅用于日志与展示文案兜底）
  * @param favoritesActionId 转发目标的 Favorites 动作 id
  * @param baseText 菜单/键位编辑器中的 base 文案（1.8.0：转发目标的 base 文案，取不到时用原生动作 id 兜底；
  *   是否追加「（Favorites）」插件名后缀由 [FavoritesActionTexts] 按「隐藏原生书签界面」开关在 update 时决定）
- * @param fixedScope 非空时“键盘快捷键调用”按该固定作用域执行（转发目标需实现 [ScopedAddAction]）；
- *   菜单/工具栏等非快捷键调用不受影响，照常弹选择
  */
 class DelegateToFavoritesAction(
     private val nativeActionId: String,
     private val favoritesActionId: String,
-    baseText: String?,
-    private val fixedScope: FavoriteScope? = null
+    baseText: String?
 ) : AnAction() {
 
     /** 生效的 base 文案（构造参数为空/空白时回退原生动作 id，保证菜单不会没有文案） */
@@ -173,19 +135,7 @@ class DelegateToFavoritesAction(
             val actionManager = ActionManager.getInstance()
             val target = actionManager.getAction(favoritesActionId) ?: return
 
-            // ////////////////  核心逻辑：仅键盘快捷键路径固定作用域，其余来源走普通转发  start
-            if (fixedScope != null && target is ScopedAddAction && isKeyboardShortcutInvocation(e.place, e.inputEvent)) {
-                // 键盘快捷键（F11/Ctrl+F11 等）：不弹作用域选择，直接按当前项目作用域执行
-                val scopedEvent = AnActionEvent.createFromDataContext(
-                    "FavoritesNativeAction",
-                    null,
-                    e.dataContext
-                )
-                target.performWithFixedScope(scopedEvent, fixedScope)
-                return
-            }
-
-            // 菜单/工具栏/右键菜单/查找操作等：行为与 Favorites 动作原入口一致（弹「作用域+分组」选择）
+            // ////////////////  核心逻辑：统一转发到 Favorites 动作（与插件原入口同一条路径）  start
             val event = AnActionEvent.createFromDataContext(
                 "FavoritesNativeAction",
                 null,
@@ -215,10 +165,13 @@ class DelegateToFavoritesAction(
  * 原生书签动作接管与界面隐藏（全部 null-safe + runCatching，失败只记日志不报错）
  *
  * 1.8.8 起拆成两条独立机制：
- * 1) 快捷键/语义接管（[applyTo]，无条件）：`replaceAction` 接管原生动作 id，转发到本插件动作；
+ * 1) 语义接管（[applyTo]，无条件）：`replaceAction` 接管**剩余**原生动作 id（收藏列表 / 收藏工具窗口 /
+ *    助记符跳转），转发到本插件动作。1.8.9 起 `ToggleBookmark`（F11）与
+ *    `ToggleBookmarkWithMnemonic`（⇧F11）不再接管，归还原生书签；
  * 2) 界面隐藏（[hideNativeActions]，随「隐藏 PhpStorm 原生书签界面」开关）：
  *    把原生书签菜单组替换成包装组 [NativeBookmarkVisibilityGroup]、把行号区里的原生残项动作
- *    替换成包装动作 [NativeBookmarkVisibilityAction]，由包装者在自己的 `update()` 里按开关实时决定可见性。
+ *    （含已归还的 ToggleBookmark / ToggleBookmarkWithMnemonic）替换成包装动作
+ *    [NativeBookmarkVisibilityAction]，由包装者在自己的 `update()` 里按开关实时决定可见性。
  *    263 平台下改 `templatePresentation.isVisible` 已完全失效
  *    （菜单更新前会把 presentation 重置为可见，且平台报 Template presentations must not be used directly），
  *    详见 [NativeBookmarkVisibilityPolicy] 的背景说明。
@@ -231,27 +184,22 @@ object NativeBookmarkActionIntegration {
     private const val GOTO_BOOKMARK_PREFIX = "GotoBookmark"
 
     /**
-     * 需要接管（replaceAction）的原生动作 id → 转发目标与执行方式
-     * 语义（接管为无条件，与设置开关无关）：
-     * ToggleBookmark→匿名收藏、ToggleBookmarkWithMnemonic→助记符收藏（添加类动作带 fixedScope）：
-     * 仅键盘快捷键调用按固定当前项目作用域执行、不弹选择；菜单/工具栏/右键菜单等来源弹「作用域+分组」选择；
-     * ShowBookmarks→收藏弹出列表；ActivateBookmarksToolWindow→收藏工具窗口开关
-     */
-    private val REPLACED_BY_FAVORITES_ACTION: Map<String, TakeoverSpec> = linkedMapOf(
-        "ToggleBookmark" to TakeoverSpec("Favorites.AddAnonymousBookmark", FavoriteScope.PROJECT),
-        "ToggleBookmarkWithMnemonic" to TakeoverSpec("Favorites.AddMnemonicBookmark", FavoriteScope.PROJECT),
-        "ShowBookmarks" to TakeoverSpec("Favorites.ShowBookmarksPopup"),
-        "ActivateBookmarksToolWindow" to TakeoverSpec("Favorites.ToggleBookmarksToolWindow")
-    )
-
-    /**
-     * 接管规格
+     * 需要接管（replaceAction）的原生动作 id → 转发目标
      *
-     * @param favoritesActionId 转发目标的 Favorites 动作 id
-     * @param fixedScope 非空时“键盘快捷键调用”按固定作用域执行（不弹「作用域+分组」选择）；
-     *   菜单/工具栏等非快捷键来源仍走普通转发（弹选择）
+     * 1.8.9 变更：`ToggleBookmark`（F11）与 `ToggleBookmarkWithMnemonic`（⇧F11）**不再接管**——
+     * 行号区恢复原生书签项，F11 / ⇧F11 也回到原生书签行为，插件收藏改用自带键位
+     * `Ctrl+Alt+F11` / `Ctrl+Alt+Shift+F11`。这两个 id 转入「原生残项」清单
+     * （[NativeBookmarkVisibilityPolicy.NATIVE_RESIDUAL_ACTION_IDS]），只随「隐藏原生书签界面」
+     * 开关显隐、执行始终委托原生动作（见 [installNativeBookmarkActionWrappers]）。
+     *
+     * 其余接管项语义不变（无条件，与设置开关无关）：
+     * ShowBookmarks→收藏弹出列表；ActivateBookmarksToolWindow→收藏工具窗口开关；
+     * GotoBookmark0-9/A-Z→对应助记符跳转（见 [GOTO_BOOKMARK_PREFIX]）。
      */
-    private class TakeoverSpec(val favoritesActionId: String, val fixedScope: FavoriteScope? = null)
+    private val REPLACED_BY_FAVORITES_ACTION: Map<String, String> = linkedMapOf(
+        "ShowBookmarks" to "Favorites.ShowBookmarksPopup",
+        "ActivateBookmarksToolWindow" to "Favorites.ToggleBookmarksToolWindow"
+    )
 
     /**
      * 接管原生动作 + 安装原生书签菜单组包装（幂等可重复调用）
@@ -267,22 +215,25 @@ object NativeBookmarkActionIntegration {
             val originals = NativeBookmarkActionService.getInstance()
 
             // 1) replaceAction 语义接管（id 不存在自动跳过；防重复替换）
-            for ((nativeId, spec) in REPLACED_BY_FAVORITES_ACTION) {
-                replaceWithDelegate(actionManager, originals, state, nativeId, spec)
+            for ((nativeId, favoritesActionId) in REPLACED_BY_FAVORITES_ACTION) {
+                replaceWithDelegate(actionManager, originals, state, nativeId, favoritesActionId)
             }
             // 2) GotoBookmark0..9（及存在时的 A..Z 版本）→ 对应助记符跳转（按 id 尾字符分发，作用域内先项目后全局）
             for (mnemonic in ('0'..'9') + ('A'..'Z')) {
                 replaceWithDelegate(
                     actionManager, originals, state,
                     "$GOTO_BOOKMARK_PREFIX$mnemonic",
-                    TakeoverSpec("Favorites.JumpToMnemonic.$mnemonic")
+                    "Favorites.JumpToMnemonic.$mnemonic"
                 )
             }
+            // 3) 清理 1.8.8 及以前落盘、但 1.8.9 已不再接管的 id（ToggleBookmark / ToggleBookmarkWithMnemonic），
+            //    避免回滚路径按旧记录去恢复一个现在已经归原生、由包装动作管理的 id
+            pruneStaleReplacedIds(state)
         }.onFailure { log.warn("接管原生书签动作失败（不影响其它功能）", it) }
 
         // 3) 原生书签菜单组包装：无条件安装（可见性由包装组在 update 时按设置决定，切换开关无需重装）
         installNativeBookmarkGroupWrappers(actionManager)
-        // 4) 原生残余书签动作包装：行号区内联组里不能整组隐藏（会带走两个委托项），只能逐动作隐藏
+        // 4) 原生残余书签动作包装：行号区内联组里不能整组隐藏（会带走同组其它项），只能逐动作隐藏
         installNativeBookmarkActionWrappers(actionManager)
     }
 
@@ -327,11 +278,12 @@ object NativeBookmarkActionIntegration {
     }
 
     /**
-     * 安装原生残余书签动作包装（1.8.8 新增，幂等可重复调用）
+     * 安装原生残余书签动作包装（1.8.8 新增，1.8.9 起把 ToggleBookmark/WithMnemonic 也纳入，幂等可重复调用）
      *
-     * 行号区的原生书签组（`popup@BookmarkContextMenu`）是内联组，里面既有原生残项
-     * （添加书签 / 编辑书签 / 删除助记符），也有本插件接管后的两个委托项
-     * （添加收藏 F3 / 添加助记收藏 ⇧F3）；整组隐藏会把委托项一起干掉，所以只逐动作隐藏原生残项：
+     * 行号区的原生书签组（`popup@BookmarkContextMenu`）是内联组，2026.3 里放着
+     * 添加书签 / 切换书签 / 添加助记书签… / 编辑书签 / 删除助记符 等原生项；
+     * 1.8.9 起本插件不再接管 `ToggleBookmark`/`ToggleBookmarkWithMnemonic`，它们也回到这个组里。
+     * 整组隐藏会连带影响其它挂载位置（编辑菜单里引用的是同一个内联组），所以只逐动作隐藏：
      * `ActionManager.replaceAction(id, 包装动作)`，包装动作在自己的 update() 里按开关决定可见性，
      * actionPerformed 仍委托原生动作（关闭开关后行为与原生完全一致）。
      *
@@ -413,6 +365,28 @@ object NativeBookmarkActionIntegration {
     }
 
     /**
+     * 清理状态里「已不再接管」的原生动作 id（1.8.9 新增）
+     *
+     * 1.8.8 及以前把 `ToggleBookmark` / `ToggleBookmarkWithMnemonic` 记进 replacedActionIds；
+     * 1.8.9 起这两个 id 归原生书签（改由包装动作管可见性），旧记录会让
+     * [restoreAll] 的回滚路径指向错误机制，因此按当前接管清单（含 Goto*）裁剪一次。
+     */
+    private fun pruneStaleReplacedIds(state: FavoritesNativeIntegrationState.State) {
+        runCatching {
+            val currentTakeoverIds = mutableSetOf<String>()
+            currentTakeoverIds.addAll(REPLACED_BY_FAVORITES_ACTION.keys)
+            for (mnemonic in ('0'..'9') + ('A'..'Z')) {
+                currentTakeoverIds.add("$GOTO_BOOKMARK_PREFIX$mnemonic")
+            }
+            val removed = state.replacedActionIds.filter { it !in currentTakeoverIds }
+            if (removed.isNotEmpty()) {
+                state.replacedActionIds.removeAll(removed.toSet())
+                log.info("Favorites 原生书签接管：已清理过期 id 记录 $removed（1.8.9 起归还原生）")
+            }
+        }.onFailure { log.warn("清理过期原生书签接管记录失败（不影响其它功能）", it) }
+    }
+
+    /**
      * 全量恢复原生动作（按记录回滚 replaceAction 与可见性；仅供记录回滚/卸载路径使用，
      * 运行期设置开关不再调用——快捷键接管为无条件，界面显隐由包装组按设置实时决定）
      *
@@ -469,19 +443,18 @@ object NativeBookmarkActionIntegration {
         originals: NativeBookmarkActionService,
         state: FavoritesNativeIntegrationState.State,
         nativeActionId: String,
-        spec: TakeoverSpec
+        favoritesActionId: String
     ) {
         runCatching {
             val current = actionManager.getAction(nativeActionId) ?: return // 不同版本无此 id，跳过
             if (current.javaClass.name.startsWith(OUR_PACKAGE_PREFIX)) return // 已是委托动作，防重复
 
-            val favoritesAction = actionManager.getAction(spec.favoritesActionId)
+            val favoritesAction = actionManager.getAction(favoritesActionId)
             val delegate = DelegateToFavoritesAction(
                 nativeActionId = nativeActionId,
-                favoritesActionId = spec.favoritesActionId,
-                // base 文案取转发目标动作的文本（如「添加收藏」「跳转到收藏 [3]」），取不到时由构造器回退原生动作 id
-                baseText = favoritesAction?.templatePresentation?.text,
-                fixedScope = spec.fixedScope
+                favoritesActionId = favoritesActionId,
+                // base 文案取转发目标动作的文本（如「显示收藏列表」「跳转到收藏 [3]」），取不到时由构造器回退原生动作 id
+                baseText = favoritesAction?.templatePresentation?.text
             )
             originals.putOriginal(nativeActionId, current)
             actionManager.replaceAction(nativeActionId, delegate)
@@ -496,7 +469,8 @@ object NativeBookmarkActionIntegration {
  * ActionConfigurationCustomizer 扩展点实现（233 签名：void customize(@NotNull ActionManager)）
  *
  * 动作管理器初始化时执行一次：
- * - 无条件接管原生书签动作（与设置开关无关，快捷键始终由本插件接管）；
+ * - 无条件接管剩余原生书签动作（收藏列表 / 收藏工具窗口 / 助记符跳转；与设置开关无关，
+ *   1.8.9 起 F11 / ⇧F11 已归还原生书签，不再由本插件接管）；
  * - 无条件把原生书签菜单组替换成包装组（[NativeBookmarkVisibilityGroup]），
  *   由包装组在 update() 里按「隐藏原生书签界面」开关实时决定可见性
  *   （1.8.8 修复 263 平台下 templatePresentation 隐藏失效，见 [NativeBookmarkVisibilityPolicy]）。
@@ -505,7 +479,7 @@ object NativeBookmarkActionIntegration {
 class NativeBookmarkActionCustomizer : ActionConfigurationCustomizer {
 
     override fun customize(actionManager: ActionManager) {
-        // 1) 快捷键接管：无条件（幂等），不再受设置开关影响
+        // 1) 语义接管（剩余列表/工具窗口/跳转项）：无条件（幂等），不再受设置开关影响
         NativeBookmarkActionIntegration.applyTo(actionManager)
         // 2) 原生界面可见性：随"隐藏原生书签界面"开关（默认开启）
         val hideNative = runCatching {
@@ -525,7 +499,8 @@ class NativeBookmarkActionCustomizer : ActionConfigurationCustomizer {
 
 /**
  * 原生书签集成统一门面：
- * - 快捷键接管：无条件执行（幂等，不再随开关恢复）；
+ * - 语义接管：无条件执行（幂等，不再随开关恢复；1.8.9 起只剩列表/工具窗口/跳转项，
+ *   F11 / ⇧F11 归还原生书签）；
  * - "隐藏原生书签界面"开关：只控制原生书签菜单组（包装组 update 实时读设置）与原生 Bookmarks 工具窗口显隐；
  * - 手势接管（Ctrl+点击 gutter）：由 FavoritesGutterGestureListener 在项目打开时无条件注册
  */
@@ -543,7 +518,7 @@ object FavoritesNativeIntegration {
         }.getOrDefault(true)
 
         val actionManager = ActionManager.getInstance()
-        // 1) 快捷键接管：无条件（幂等，开关只影响界面可见性）
+        // 1) 语义接管：无条件（幂等，开关只影响界面可见性）
         NativeBookmarkActionIntegration.applyTo(actionManager)
         // 2) 原生书签菜单组可见性：随开关（包装组已安装，update() 按设置实时决定）
         if (hideNative) {

@@ -1,0 +1,48 @@
+# 助记收藏 XML 断言（/Users/ao/PhpstormProjects/FavoritesE2E/.idea/favorites.xml）
+# 采集时间(UTC): 2026-12-03T13:35:16Z
+
+component FavoritesBookmarks: 存在  [PASS]
+option mnemonicBookmarks: 存在  [PASS]
+map keys: 6
+entry key=6: 存在  [PASS]
+
+## BookmarkData 选项
+  filePath    = a.php
+  lineNumber  = 11
+  mnemonic    = 6
+  listName    = B
+  type        = LINE
+  id          = c9d6cbc1-7683-4d31-858f-5a94b445a71d
+  description = <缺失>
+  createdTime = 1796304843761
+
+## 断言
+  mnemonic         实际=6                    期望=6        [PASS]
+  filePath         实际=a.php                期望=a.php    [PASS]
+  lineNumber(0基)   实际=11                   期望=11       [PASS]
+  type             实际=LINE                 期望=LINE     [PASS]
+  id 非空            实际=c9d6cbc1-7683-4d31-858f-5a94b445a71d 期望=(非空)     [PASS]
+
+## listName（弹窗默认分组，非强断言）
+  listName = B
+
+## 作用域
+  scope = 项目（project 级文件 .idea/favorites.xml，非共享/全局）  [PASS]
+
+## XML 片段
+  <entry key="6">
+            <value>
+              <BookmarkData>
+                <option name="createdTime" value="1796304843761" />
+                <option name="filePath" value="a.php" />
+                <option name="id" value="c9d6cbc1-7683-4d31-858f-5a94b445a71d" />
+                <option name="lineNumber" value="11" />
+                <option name="listName" value="B" />
+                <option name="mnemonic" value="6" />
+                <option name="type" value="LINE" />
+              </BookmarkData>
+            </value>
+          </entry>
+        
+
+总体结论: PASS

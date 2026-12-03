@@ -44,8 +44,11 @@ class PluginXmlStructureTest {
     /** 编辑器正文右键动作组 id：1.8.0 起禁止收藏组挂这里（原生 F11 已接管为一级菜单项） */
     private val editorPopupMenuId = "EditorPopupMenu"
 
-    /** 行号区右键动作组 id：同上禁止挂载（原生 Ctrl+F11 已接管为一级菜单项） */
+    /** 行号区右键动作组 id：通用收藏组禁止挂载，1.8.9 起由专用组 Favorites.GutterGroup 承担 */
     private val editorGutterPopupMenuId = "EditorGutterPopupMenu"
+
+    /** 行号区专用收藏子菜单组 id（1.8.9 新增：「收藏（收藏插件） ▸」） */
+    private val gutterGroupId = "Favorites.GutterGroup"
 
     /** 仍应挂载的三处入口（顺序与 plugin.xml 声明顺序一致：均 anchor="last" 置底） */
     private val expectedPopupMenus = listOf(
@@ -121,25 +124,55 @@ class PluginXmlStructureTest {
         )
     }
 
-    /** 核心回归守卫：收藏组不得再挂编辑器正文右键（原生 F11 已接管为一级菜单项） */
+    /** 核心回归守卫：收藏组不得再挂编辑器正文右键（1.8.0 菜单去重结论） */
     @Test
     fun `favorites group should not be mounted on editor popup menu`() {
         val mounted = mountedGroupIds(favoritesGroup())
         assertFalse(
             mounted.contains(editorPopupMenuId),
-            "$favoritesGroupId 不得挂 $editorPopupMenuId（编辑器正文右键）：该位置原生 F11 已接管为" +
-                "一级菜单项「添加收藏」，再挂二级菜单就是用户反馈的重复，实际挂载点=$mounted"
+            "$favoritesGroupId 不得挂 $editorPopupMenuId（编辑器正文右键）：该位置本来就是原生书签项，" +
+                "再挂二级菜单就是用户反馈的重复，实际挂载点=$mounted"
         )
     }
 
-    /** 核心回归守卫：收藏组不得再挂行号区右键（原生 Ctrl+F11 已接管为一级菜单项） */
+    /**
+     * 核心回归守卫：通用「收藏 >」组不得再挂行号区右键
+     *
+     * 1.8.9 起行号区改用专用组 [Favorites.GutterGroup]（标题固定「收藏（收藏插件）」，挂 EditorGutterPopupMenu），
+     * 通用组的标题会按「隐藏原生书签界面」开关加（Favorites）后缀、且与原生书签项同屏时语义重复，
+     * 因此这里继续禁止通用组挂行号区。
+     */
     @Test
     fun `favorites group should not be mounted on editor gutter popup menu`() {
         val mounted = mountedGroupIds(favoritesGroup())
         assertFalse(
             mounted.contains(editorGutterPopupMenuId),
-            "$favoritesGroupId 不得挂 $editorGutterPopupMenuId（行号区右键）：该位置原生 Ctrl+F11 已接管为" +
-                "一级菜单项「添加助记收藏」，再挂二级菜单就是用户反馈的重复，实际挂载点=$mounted"
+            "$favoritesGroupId 不得挂 $editorGutterPopupMenuId（行号区右键）：该位置 1.8.9 起由专用组" +
+                " Favorites.GutterGroup 提供「收藏（收藏插件） ▸」，实际挂载点=$mounted"
+        )
+    }
+
+    /** 行号区专用子菜单组（1.8.9）：存在且唯一、popup、挂在 EditorGutterPopupMenu、子项复用两个添加动作 */
+    @Test
+    fun `gutter favorites group should be declared once and mounted on editor gutter popup`() {
+        val groups = pluginXml().rootElement
+            .getChildren("actions")
+            .flatMap { actions -> actions.getChildren("group") }
+            .filter { element -> element.getAttributeValue("id") == gutterGroupId }
+        assertEquals(1, groups.size, "$gutterGroupId 组应唯一存在，实际 ${groups.size} 个")
+        val group = groups.single()
+        assertEquals("收藏（收藏插件）", group.getAttributeValue("text"), "行号区子菜单标题必须是「收藏（收藏插件）」")
+        assertEquals("true", group.getAttributeValue("popup"), "$gutterGroupId 必须是弹出子菜单（popup=true）")
+        assertEquals(
+            listOf(editorGutterPopupMenuId),
+            mountedGroupIds(group),
+            "$gutterGroupId 应只挂行号区右键（$editorGutterPopupMenuId），实际=${mountedGroupIds(group)}"
+        )
+        val refs = group.getChildren("reference").map { it.getAttributeValue("ref") }
+        assertEquals(
+            listOf("Favorites.AddAnonymousBookmark", "Favorites.AddMnemonicBookmark"),
+            refs,
+            "$gutterGroupId 子项应复用「添加收藏」「添加助记收藏」两个动作（同一 id / 同一键位）"
         )
     }
 

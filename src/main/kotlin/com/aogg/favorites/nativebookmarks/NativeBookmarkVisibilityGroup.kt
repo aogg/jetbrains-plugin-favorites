@@ -39,10 +39,11 @@ internal object NativeBookmarkVisibilityPolicy {
      * - Bookmarks：老版本（233~251）编辑菜单与键位分组里的书签总组。
      *
      * 刻意 **不包装** `popup@BookmarkContextMenu`：2026.3 里它是挂在 `EditorGutterPopupMenu` 上的
-     * **非弹窗内联组**，里面就放着被本插件接管的 `ToggleBookmark`/`ToggleBookmarkWithMnemonic`
-     * ——也就是行号区一级项「添加收藏 F3」「添加助记收藏 ⇧F3」。整组隐藏会把这两个入口一起干掉
-     * （2026-12-03 真机实测：包装后行号区只剩 自动换行/外观…，插件两项消失），所以行号区改为
-     * 只隐藏组内的**原生残项动作**（见 [NATIVE_RESIDUAL_ACTION_IDS]），两个委托项保持可见。
+     * **非弹窗内联组**，同时被编辑菜单的书签组引用；1.8.8 时组内是接管的两个委托项
+     * （行号区一级项「添加收藏 F3」「添加助记收藏 ⇧F3」），整组隐藏会把插件入口一起干掉
+     * （2026-12-03 真机实测）；1.8.9 起插件入口改成独立的「收藏（收藏插件） ▸」子菜单组，
+     * 行号区的原生项也归还原生，但整组包装仍会连带影响编辑菜单里的同一个内联组，
+     * 所以继续只逐动作隐藏组内的**原生书签动作**（见 [NATIVE_RESIDUAL_ACTION_IDS]）。
      */
     internal val NATIVE_MENU_GROUP_IDS: Set<String> = linkedSetOf(
         "Bookmarks",
@@ -53,21 +54,26 @@ internal object NativeBookmarkVisibilityPolicy {
     /**
      * 需要按开关隐藏的**原生残余书签动作** id（不作为整组隐藏，只隐藏动作本身）
      *
-     * 这些动作与接管的委托项同处一个内联组（行号区 `popup@BookmarkContextMenu`），
-     * 整组不能隐藏（会带走「添加收藏 F3」「添加助记收藏 ⇧F3」），只能逐动作隐藏：
+     * 这些动作同处一个内联组（行号区/编辑菜单共用的 `popup@BookmarkContextMenu`），
+     * 整组不能包装（会连带影响到编辑菜单里的同一实例），只能逐动作隐藏：
      * - AddAnotherBookmark：添加书签；
      * - EditBookmark：编辑书签；
      * - DeleteMnemonicFromBookmark：删除助记符；
-     * - ShowTypeBookmarks：按助记符显示书签（Ctrl+Shift+F11，1.8.7 起即属于「残余原生动作」）。
+     * - ShowTypeBookmarks：按助记符显示书签（Ctrl+Shift+F11，1.8.7 起即属于「残余原生动作」）；
+     * - ToggleBookmark：切换书签（F11）——1.8.9 起**归还原生书签**（不再被本插件接管为「添加收藏」）；
+     * - ToggleBookmarkWithMnemonic：添加助记书签…（⇧F11）——1.8.9 起同样归还原生。
      *
      * 隐藏方式同样是包装动作（[NativeBookmarkVisibilityAction]）：自定义 update() 里判可见性，
-     * 执行仍委托原生动作 → 关闭开关后原生行为完全恢复。
+     * 执行仍委托原生动作 → 关闭开关后原生行为完全恢复；键位映射始终指向原生动作 id，
+     * 因此「隐藏 = 开」时 F11 / ⇧F11 仍是原生书签行为，只是菜单里不显示这两项。
      */
     internal val NATIVE_RESIDUAL_ACTION_IDS: Set<String> = linkedSetOf(
         "AddAnotherBookmark",
         "EditBookmark",
         "DeleteMnemonicFromBookmark",
-        "ShowTypeBookmarks"
+        "ShowTypeBookmarks",
+        "ToggleBookmark",
+        "ToggleBookmarkWithMnemonic"
     )
 
     /** 本插件自己的类名前缀（绝对不隐藏、不包装，防误伤委托动作与自家菜单组） */
@@ -266,11 +272,13 @@ class NativeBookmarkVisibilityGroup(
 /**
  * 原生残余书签动作的「可见性包装动作」（1.8.8 新增）
  *
- * 用途：行号区（`EditorGutterPopupMenu`）的原生书签组是**内联组**，里面同时放着原生残项
- * （添加书签 / 编辑书签 / 删除助记符…）和本插件接管的两个委托项；整组隐藏会连带干掉
- * 「添加收藏 F3」「添加助记收藏 ⇧F3」，所以只能逐动作隐藏原生残项。
+ * 用途：行号区（`EditorGutterPopupMenu`）与编辑菜单共用的原生书签组是**内联组**，
+ * 组内是添加书签 / 切换书签 / 添加助记书签… / 编辑书签 / 删除助记符 等原生项；
+ * 整组包装会连带影响编辑菜单里的同一实例，所以只能逐动作隐藏原生项。
  *
- * 隐藏=开：`update()` 里把 presentation 置为不可见 → 行号区/菜单里只剩插件两个委托项；
+ * 1.8.9 起本插件不再接管 `ToggleBookmark`/`ToggleBookmarkWithMnemonic`，它们也走本包装动作：
+ * 隐藏=开：`update()` 里把 presentation 置为不可见 → 行号区只显示插件的
+ * 「收藏（收藏插件） ▸」子菜单（键位 F11/⇧F11 仍按原生动作执行，只是不在菜单里出现）；
  * 隐藏=关：完全放行（原生 update 的启用/可见性照旧），`actionPerformed` 也委托原生动作，
  * 快捷键、右键菜单行为与原生一致。
  *

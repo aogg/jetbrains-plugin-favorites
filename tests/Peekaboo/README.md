@@ -1,6 +1,6 @@
 # Favorites × PhpStorm 2026.3 GUI 自动化测试（Peekaboo 驱动）
 
-本目录是 [PLAN.md](PLAN.md) 的脚本实现。被测对象是本仓库插件 Favorites（本轮版本 **1.8.7** = 1.8.6 + 263 兼容性修复），
+本目录是 [PLAN.md](PLAN.md) 的脚本实现。被测对象是本仓库插件 Favorites（1.8.8 起为「原生书签界面隐藏修复」版本；2026-12-03 用 **1.8.9** 验证行号区改造，见第 14 节），
 目标机为 **gs-mac**（macOS 15.3.1 arm64，PhpStorm 2026.3.0.1 build PS-263.7307.352）。
 
 > 本机（Peekaboo 所在宿主）**Screen Recording 未授予**，因此：
@@ -637,3 +637,69 @@ bash capture_menus.sh --only 04
    `12b/13b` 本轮未展开（不纳入 PASS 判据）；主菜单截图已包含需要判定的两行。
 4. 修复前对照见 `evidence/hide-native-1.8.8-20261203T124900Z/before/`
   （1.8.7 隐藏=开 的项目视图右键，菜单里仍有「书签 >」）。
+
+## 14. 1.8.9 行号区验收（capture_menus.sh --gutter189，2026-12-03）
+
+1.8.9 的行为变化：去掉对原生 `ToggleBookmark`（F3）/ `ToggleBookmarkWithMnemonic`（⇧F3）的接管，
+行号区恢复原生书签项；插件入口改为行号区子菜单 **「收藏（收藏插件） ▸」**。本轮用
+`capture_menus.sh` 新增的 `--gutter189` 模式做真机验收。
+
+### 14.1 用法（仍在 GUI 会话执行）
+
+```bash
+ssh gs-mac && cd ~/favorites-e2e/tests/Peekaboo
+bash capture_menus.sh --gutter189 --hover 100,10          # 全流程（G0 → 40/40b → G1 → 41/41b → G2 → 50/51）
+bash capture_menus.sh --gutter189 --hover 100,10 --only 40,40b
+bash capture_menus.sh --gutter189 --close-terminal        # 关窗口名含 capture-menus-gutter189 的 Terminal
+PK_MENUS_TS=20261203T132600Z bash capture_menus.sh --gutter189 --only 51   # 固定 run-id 补单步
+```
+
+产物：`~/favorites-e2e/screenshots/gutter-189-<ts>/{steps.tsv,*.png,*.ocr.txt}`；
+日志/rc/done：`~/favorites-e2e/capture-menus-gutter189-<ts>.{log,rc,done}`。
+
+| 编号 | 内容 | 固定文件名 |
+|---|---|---|
+| G0 | 开关归一成「勾选（默认）」 | `09a-settings-hide-on.png` |
+| 40 | 隐藏=开 行号区右键 | `gutter-189-hide-on.png` (+OCR) |
+| 40b | 隐藏=开 展开「收藏（收藏插件） ▸」 | `gutter-189-submenu-hide-on.png` |
+| G1 | 切到「隐藏原生书签界面 = 关闭」 | `09b-settings-hide-off.png` |
+| 41 | 隐藏=关 行号区右键 | `gutter-189-hide-off.png` (+OCR) |
+| 41b | 隐藏=关 展开子菜单 | `gutter-189-submenu-hide-off.png` |
+| G2 | 恢复「勾选」 | `gutter-189-settings-restored.png` |
+| 50 / 51 / 52 | 查找操作「添加收藏」回归 / 行号区竖条 / 带成功提示框的添加回归 | `50*`、`51-gutter-band.png`、`52*` |
+
+### 14.2 本轮结果（run-id `20261203T132600Z`，证据见
+[`evidence/gutter-189-20261203T132600Z/manifest.md`](evidence/gutter-189-20261203T132600Z/manifest.md)）
+
+- 40（隐藏=开）：`native=no plugin=has submenu=no` —— 菜单只有「收藏（收藏插件） ▸」+ 自动换行/配置自动换行/外观/代码笔记项，
+  **没有任何原生书签项**
+- 40b：`submenu=has` —— 子菜单「添加收藏 ⌃⌥F11」「添加助记收藏 ⌃⌥⇧F11」
+- 41（隐藏=关）：`native=has plugin=has` —— 原生「添加书签 F3」「添加助记书签… ⇧F3」与「收藏（收藏插件） ▸」同屏
+- 41b：`submenu=has` —— 子菜单两项带「（Favorites）」后缀，原生项仍在
+- G2：`AX=1 xml=1`（设置恢复勾选，`favorites.settings.xml` 删除 `hideNativeBookmarks` option）
+- 50/52：查找操作「添加收藏」→ 作用域弹窗确认 → 徽标 +1、提示框「添加收藏成功 / 已添加收藏（行 22）到「项目收藏/B」」、
+  行号区第 22 行书签图标（`52*` 两张）；`favorites.xml` 落盘后 `lineNumber=21`（0 基）
+- 「添加助记收藏」用 [`capture_mnemonic.sh`](capture_mnemonic.sh) 复核：16/16 PASS
+  （工具窗口 `[6] 12:` 条目、行号区 `[6]` 图标、`Ctrl+6` 与点击图标跳转）
+
+### 14.3 本轮踩到的坑（脚本已处理）
+
+1. **`capture_menus.sh` 原先没有 source `lib/ide.sh`**：`ide_goto_line` / `ide_toggle_bookmark_findaction`
+   在 step 50 里会报 command not found（现已补 source）。
+2. **子菜单展开判定不能只看 OCR**：首版只 grep「添加助记收藏」，Vision 偶发漏掉弹窗里的短行 →
+   误判未展开、3 次重试全失败（而截图里子菜单明明开着）。现在改双判据：OCR 命中两个子项
+   （`submenu=has`）**或**「菜单右侧区域」右键后像素 diff 变化（`verify=region`）。
+3. **hover 偏移**：2026.3 / 1920×1080 下实测相对行号区右键锚点 `dx=100,dy=10`（锚点 800,379 → 900,389）；
+   未配置 `--hover` 时回退键盘 `Down → Right` 展开。
+4. **Terminal 窗口 tag**：gutter189 模式的启动器名是 `capture-menus-gutter189-<ts>.command`，
+   `--close-terminal` 按 `capture-menus-gutter189` 匹配；AppleScript 边遍历边关会漏窗口，需要重复调用
+   （本轮连调 3 次才全部关掉）。
+5. **提示框会被「整链确认」自动回车关掉**：`lib/ide.sh` 的 `ide_toggle_bookmark_findaction` 会用
+   `os_confirm_popup_enter` 连续确认，于是「添加收藏成功」信息框一闪而过、截图里看不到。
+   新增 step 52 单独把信息框留在画面上截图（`52-add-anonymous-success-dialog.png`）后再回车关闭。
+6. **空白行不会有 gutter 图标**：行收藏落在空白行时没有 PSI 叶子，`LineMarkerProvider` 不会画图标
+   （1.8.9 实测：定位漂到第 20 行空白行时徽标 +1、XML 也有记录，但行号区没有图标）；
+   回归用例定位到第 22 行代码行，图标正常出现。
+7. **误设断点**：早期点击行号区跳转时误命中行号列，给 `a.php:12` 设了一个 PHP 行断点（行号区出现红色标记），
+   已从 `workspace.xml` 清掉；后续跑 `31` 步时注意点图标而不是行号列。
+

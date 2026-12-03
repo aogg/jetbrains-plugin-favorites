@@ -15,8 +15,9 @@ import org.junit.jupiter.api.Test
  * 1.8.8 改为「原生菜单组 → 包装组、原生残项动作 → 包装动作」，两者都在自己的 update() 里
  * 调本文件的纯函数判可见性，于是本测试同时守住三条红线：
  * 1) 隐藏=开：项目视图/标签页/编辑菜单的原生「书签 ▸」组不可见；
- * 2) 隐藏=开：行号区里只隐藏原生残项（添加书签/编辑书签/删除助记符/按助记符显示），
- *    **不能**隐藏整个内联组（那会带走接管的「添加收藏 F3」「添加助记收藏 ⇧F3」）；
+ * 2) 隐藏=开：行号区里只隐藏原生残项（添加书签/切换书签/添加助记书签/编辑书签/删除助记符/按助记符显示），
+ *    **不能**隐藏整个内联组（会连带影响编辑菜单里的同一实例）；1.8.9 起插件入口是独立的
+ *    「收藏（收藏插件） ▸」子菜单组，不随原生项显隐；
  * 3) 隐藏=关：原生组与原生项全部恢复可见；本插件自己的组/委托动作任何模式下都不被误隐藏。
  */
 class NativeBookmarkVisibilityPolicyTest {
@@ -32,23 +33,27 @@ class NativeBookmarkVisibilityPolicyTest {
         assertTrue("Bookmarks" in ids, "老版本书签总组（233~251）必须在包装清单里")
         assertFalse(
             "popup@BookmarkContextMenu" in ids,
-            "行号区内联组不能整组包装：它里面就是接管的 ToggleBookmark/WithMnemonic（添加收藏 F3/⇧F3），" +
-                "整组隐藏会把两个入口一起干掉（2026-12-03 真机实测）"
+            "行号区/编辑菜单共用的内联组不能整组包装（会连带影响另一处挂载）；" +
+                "1.8.9 起行号区原生项与插件「收藏（收藏插件）」子菜单并存，只逐动作隐藏原生项"
         )
         assertEquals(3, ids.size, "包装清单不应悄悄增删（变更需同步 README / 真机回归）")
     }
 
     @Test
-    fun `residual native action list should keep gutter delegate items`() {
+    fun `residual native action list should cover gutter native items`() {
         val ids = NativeBookmarkVisibilityPolicy.NATIVE_RESIDUAL_ACTION_IDS
         assertTrue("AddAnotherBookmark" in ids, "添加书签属于原生残项")
         assertTrue("EditBookmark" in ids, "编辑书签属于原生残项")
         assertTrue("DeleteMnemonicFromBookmark" in ids, "删除助记符属于原生残项")
         assertTrue("ShowTypeBookmarks" in ids, "按助记符显示书签属于原生残项")
-        // 接管的两个动作绝不能进残项清单（否则行号区一级项会被隐藏）
-        assertFalse("ToggleBookmark" in ids, "ToggleBookmark 已接管为「添加收藏」，不能被当作残项隐藏")
-        assertFalse("ToggleBookmarkWithMnemonic" in ids, "ToggleBookmarkWithMnemonic 已接管为「添加助记收藏」，不能被隐藏")
-        assertEquals(4, ids.size, "残项清单不应悄悄增删")
+        // 1.8.9：行号区两个原生书签动作归还原生（不再接管为「添加收藏/添加助记收藏」），
+        // 改由包装动作在「隐藏原生书签界面」= 开时隐藏菜单项（键位执行仍走原生动作）
+        assertTrue("ToggleBookmark" in ids, "1.8.9 起 ToggleBookmark（F11）属于原生残项，隐藏=开时菜单里不出现")
+        assertTrue(
+            "ToggleBookmarkWithMnemonic" in ids,
+            "1.8.9 起 ToggleBookmarkWithMnemonic（⇧F11）属于原生残项，隐藏=开时菜单里不出现"
+        )
+        assertEquals(6, ids.size, "残项清单不应悄悄增删（变更需同步 README / 真机回归）")
     }
 
     // ==================== id / 类名匹配 ====================
@@ -130,9 +135,9 @@ class NativeBookmarkVisibilityPolicyTest {
                 "隐藏=开 时原生残项必须不可见：$actionId"
             )
         }
-        // 接管的委托项与无关动作不受影响（行号区一级项保留）
-        assertTrue(NativeBookmarkVisibilityPolicy.shouldNativeActionBeVisible(true, "ToggleBookmark"))
-        assertTrue(NativeBookmarkVisibilityPolicy.shouldNativeActionBeVisible(true, "ToggleBookmarkWithMnemonic"))
+        // 本插件自己的动作/无关动作不受影响（行号区「收藏（收藏插件） ▸」子菜单与其它菜单项保留）
+        assertTrue(NativeBookmarkVisibilityPolicy.shouldNativeActionBeVisible(true, "Favorites.AddAnonymousBookmark"))
+        assertTrue(NativeBookmarkVisibilityPolicy.shouldNativeActionBeVisible(true, "Favorites.AddMnemonicBookmark"))
         assertTrue(NativeBookmarkVisibilityPolicy.shouldNativeActionBeVisible(true, "SomeOtherAction"))
         assertTrue(NativeBookmarkVisibilityPolicy.shouldNativeActionBeVisible(true, null))
     }

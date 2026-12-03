@@ -1,0 +1,4 @@
+G2	(单独重跑 20261203T132242Z) gutter-189-settings-restored.png	ok	应用后 AX=1 xml=1 size=717162
+51	(20261203T132600Z 补拍) 51-gutter-band.png	ok	最终行号区竖条（重启 IDE、清断点后）size=31196
+52	(20261203T132600Z 补拍) 52-add-anonymous-success-dialog.png	ok	提示框可见：已添加收藏（行 22）到「项目收藏/B」 size=637468
+52b	(20261203T132600Z 补拍) 52b-add-anonymous-gutter-icon.png	ok	第 22 行匿名书签图标 size=31212

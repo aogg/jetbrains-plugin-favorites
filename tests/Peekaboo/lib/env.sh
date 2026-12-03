@@ -65,7 +65,7 @@ ide_plugin_jar() {
 # 插件身份与版本（版本号必须与 build.gradle.kts / plugin.xml 一致，env_check.sh 会交叉校验）
 PLUGIN_ID="${PLUGIN_ID:-com.aogg.favorites}"
 PLUGIN_NAME="${PLUGIN_NAME:-favorites}"
-PLUGIN_VERSION="${PLUGIN_VERSION:-1.8.7}"
+PLUGIN_VERSION="${PLUGIN_VERSION:-1.8.9}"
 PLUGIN_ZIP="${PLUGIN_ZIP:-}"          # 显式指定待装 zip；留空则由 env_resolve_zip 自动探测
 PLUGIN_ZIP_GLOB="${PLUGIN_ZIP_GLOB:-jetbrains-plugin-favorites-*.zip}"
 

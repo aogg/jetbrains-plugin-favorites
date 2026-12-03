@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.aogg.favorites</id>
     <name>Favorites</name>
-    <version>1.8.8</version>
+    <version>1.8.9</version>
     <vendor email="aogg@example.com" url="https://github.com/aogg">aogg</vendor>
 
     <description><![CDATA[
@@ -15,18 +15,36 @@
     - 收藏管理工具窗口：PhpStorm 风格树状视图（上级目录树/文件夹懒加载展开/行收藏挂文件节点/按文件类型图标）、实时过滤、排序、快速跳转
     - 收藏树交互（1.7.2）：右键「项目视图操作」子菜单（平台项目视图动作直接作用于右键目标）、工具栏与目录右键刷新、
       重命名别名并让别名在树中立即可见
-    - 菜单与行号图标（1.8.0）：编辑器正文右键/行号区右键不再重复挂「收藏」二级菜单（原生 F11/Ctrl+F11 已接管为一级项）；
-      未隐藏原生书签界面时插件菜单项名称自动加「（Favorites）」后缀以示区分；助记符收藏在行号区显示
-      平台原生助记符图标（`BookmarkType.gutterIcon`，书签 + 数字/字母），点击图标即可跳转
+    - 菜单与行号图标（1.8.9）：行号区恢复原生书签项，并新增插件子菜单「收藏（收藏插件） ▸」
+      （添加收藏 / 添加助记收藏）；编辑器正文右键不再挂二级菜单；未隐藏原生书签界面时插件菜单项
+      名称自动加「（Favorites）」后缀以示区分；助记符收藏在行号区显示平台原生助记符图标
+      （`BookmarkType.gutterIcon`，书签 + 数字/字母），点击图标即可跳转
     - 快速访问：弹出窗口快速跳转到收藏位置
     - 导入原生书签：一键导入 PhpStorm 原生书签（运行时 API + .idea XML 容错解析，自动去重与增量合并）
-    - 原生书签快捷键接管：F11/Ctrl+F11/Shift+F11/Alt+2/Ctrl+0-9 与 Ctrl+点击行号区/图标区手势始终由本插件接管
-      （键盘快捷键与 Ctrl+点击手势固定为当前项目收藏、不弹选择；菜单/工具栏入口弹「作用域+列表」选择）；
-      可在设置中隐藏原生书签界面（工具窗口、项目视图/标签页/编辑菜单的原生「书签」菜单组与残余原生动作）
+    - 原生书签接管（1.8.9 收窄）：F11 / ⇧F11（ToggleBookmark / ToggleBookmarkWithMnemonic）已归还原生书签；
+      仍由本插件接管的是 Shift+F11（显示收藏列表）、Alt+2（收藏工具窗口）、Ctrl+编号（跳转助记符收藏）
+      与 Ctrl+点击行号区/图标区手势（固定当前项目收藏、不弹选择）；插件收藏快捷键为
+      Ctrl+Alt+F11 / Ctrl+Alt+Shift+F11；可在设置中隐藏原生书签界面（工具窗口、项目视图/标签页/编辑菜单的
+      原生「书签」菜单组与原生书签动作的菜单项）
     - 规则匹配：树新增「规则匹配」根节点，支持正则（项目内路径匹配）、SQL（执行查询可选路径列跳转）、SSH（远程执行命令按行展示）三类规则，规则随项目保存在 .idea/favorites.rules.xml
     ]]></description>
 
     <change-notes><![CDATA[
+    1.8.9 - 行号区恢复原生书签 + 新增「收藏（收藏插件） ▸」子菜单（F11 / ⇧F11 归还原生）
+    - 行为变化：不再接管原生 `ToggleBookmark`（F11）与 `ToggleBookmarkWithMnemonic`（⇧F11）：
+      行号区右键恢复原生书签项（2026.3 实测为「添加书签 F3」「添加助记书签… ⇧F3」两项；
+      其它原生书签动作不在行号区菜单里）；F11 / ⇧F11 回到 PhpStorm 原生书签行为，
+      插件收藏改用自带键位 `Ctrl+Alt+F11`（添加/移除收藏）与 `Ctrl+Alt+Shift+F11`（添加/移除助记收藏）
+    - 行号区新增插件子菜单「收藏（收藏插件） ▸」（组 id `Favorites.GutterGroup`，挂在
+      `EditorGutterPopupMenu` 最前）：子项「添加收藏」「添加助记收藏」，行为与其它入口一致
+      （弹「作用域+分组」选择）；「隐藏原生书签界面」= 开时行号区只显示这个子菜单，
+      关闭时原生书签项与子菜单同屏
+    - 实现：两个 native id 从接管清单移入「原生残项」包装清单（`NativeBookmarkVisibilityAction`
+      逐动作按开关显隐、执行始终委托原生动作，键位映射不受影响）；同时清理 1.8.8 及以前落盘的
+      过期接管记录，`restoreAll` 只回滚仍在接管清单里的 id
+    - 其余接管项不变：`Shift+F11`（显示收藏列表）、`Alt+2`（收藏工具窗口）、`Ctrl+0-9`
+      （跳转助记符收藏）、`Ctrl+点击行号区`（当前项目收藏切换）
+
     1.8.8 - 修复「隐藏原生书签界面」在 PhpStorm 2026.3 失效（原生「书签 ▸」组仍出现在右键菜单）
     - 根因（真机 idea.log 实测）：263 平台动作渲染改走 `AnActionEvent.updateSession`，菜单构建时先把每个
       动作/组的 presentation 重置为可见，再只对「自定义了 update()」的动作调用 update()；XML 注册的
@@ -417,11 +435,13 @@
         <notificationGroup id="Favorites.Notifications" displayType="BALLOON"/>
 
         <!-- 动作管理器初始化时：
-             1) 无条件接管原生书签动作（快捷键始终由本插件接管，添加固定当前项目收藏）；
+             1) 接管剩余原生书签动作（1.8.9 起 F11/⇧F11 归还原生：ShowBookmarks /
+                ActivateBookmarksToolWindow / GotoBookmark0-9,A-Z；action id 不变，键位映射保留）；
              2) 无条件把原生书签菜单组（popup@ExpandableBookmarkContextMenu / EditBookmarksGroup / Bookmarks）
-                替换成 1.8.8 的包装组 NativeBookmarkVisibilityGroup，并把行号区内联组里的原生残项动作
-                替换成包装动作 NativeBookmarkVisibilityAction（不能整组隐藏，否则会带走接管的两个行号区入口），
-                由包装组在自己的 update() 里按「隐藏原生书签界面」开关实时决定可见性
+                替换成 1.8.8 的包装组 NativeBookmarkVisibilityGroup，并把行号区/编辑菜单共用的内联组里的
+                原生书签动作（含 1.8.9 归还的 ToggleBookmark / ToggleBookmarkWithMnemonic）替换成包装动作
+                NativeBookmarkVisibilityAction（整组包装会连带影响编辑菜单里的同一实例，故逐动作处理），
+                由包装者在自己的 update() 里按「隐藏原生书签界面」开关实时决定可见性
                 （263 平台菜单渲染会重置 presentation，改 templatePresentation.isVisible 已无效）。
              "隐藏原生书签界面"开关只控制这些原生菜单组与原生 Bookmarks 工具窗口的可见性 -->
 
@@ -439,11 +459,10 @@
     </extensions>
 
     <actions>
-        <!-- 收藏子菜单（1.8.0 起只挂 项目视图 / 编辑器标签页 / 导航栏 三处右键，均置底）。
-             已移除 EditorPopupMenu（编辑器正文右键）与 EditorGutterPopupMenu（行号区右键）的挂载：
-             这两个位置的原生 ToggleBookmark(F11) / ToggleBookmarkWithMnemonic(Ctrl+F11) 早已被本插件
-             接管为一级菜单项「添加收藏」「添加助记收藏」，子菜单里的同名项纯属重复（用户反馈的二级菜单重复）；
-             这两个位置要收藏文件/文件夹请走 项目视图 / 编辑器标签页 / 导航栏 右键。
+        <!-- 收藏子菜单（项目视图 / 编辑器标签页 / 导航栏 三处右键，均置底）。
+             不挂编辑器正文右键与行号区右键：正文右键本就没有原生书签组；行号区自 1.8.9 起改用
+             专用子菜单组 Favorites.GutterGroup（「收藏（收藏插件） ▸」，见下方组定义），
+             避免与恢复后的原生书签项重名、也避免「收藏 >」在行号区再次重复。
              class=FavoritesActionGroup 按上下文控制整组显隐（无编辑器且无选中文件时整组隐藏，不留灰色幽灵项）；
              组标题文案由 FavoritesActionTexts 按「隐藏原生书签界面」开关动态加后缀（1.8.0），
              XML 里只写 base 文案「收藏」；
@@ -468,6 +487,23 @@
                     text="添加助记收藏" description="添加/移除助记收藏">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift F11"/>
             </action>
+        </group>
+
+        <!-- 行号区专用子菜单（1.8.9 新增）：行号区右键的「收藏（收藏插件） ▸」。
+             1.8.9 起本插件不再接管 ToggleBookmark(F11) / ToggleBookmarkWithMnemonic(⇧F11)，
+             行号区恢复原生书签项（2026.3 实测为「添加书签」「添加助记书签…」）；
+             插件入口集中到这个独立子菜单：
+             - 「隐藏原生书签界面」= 开：原生项被逐动作隐藏 → 行号区只剩这个子菜单；
+             - 「隐藏原生书签界面」= 关：原生书签项与这个子菜单同屏。
+             标题固定「收藏（收藏插件）」：这里不是「隐藏原生」开关的区分场景（原生项本身叫「书签」），
+             而是明确告诉用户这是插件自己的入口，不走 FavoritesActionTexts 的（Favorites）后缀。
+             anchor=first：插件入口保持在行号区菜单最前（与 1.8.8 之前一级项的位置一致）。
+             子项用 <reference> 复用 Favorites.Group 里的两个动作（同一 id / 同一键位，不重复定义）。 -->
+        <group id="Favorites.GutterGroup" text="收藏（收藏插件）" description="Favorites 收藏（插件）"
+               icon="AllIcons.Gutter.Bookmark" popup="true">
+            <add-to-group group-id="EditorGutterPopupMenu" anchor="first"/>
+            <reference ref="Favorites.AddAnonymousBookmark"/>
+            <reference ref="Favorites.AddMnemonicBookmark"/>
         </group>
 
         <!-- 导入原生书签（原 Favorites.Group 内动作，已收编为顶层动作）：不加入任何组 → 不出现在右键"收藏"子菜单，

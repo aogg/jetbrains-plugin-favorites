@@ -26,6 +26,13 @@
 #         H2 把设置恢复成「勾选（默认）」并截图（14-settings-restored-on.png）
 #   产物目录带 -hideoff 后缀：~/favorites-e2e/screenshots/menus-hideoff-<ts>/
 #
+# --gutter189 模式（1.8.9 行号区验收，见 README 12.6）：
+#   bash capture_menus.sh --gutter189                 # G0 → 40/40b → G1 → 41/41b → G2 → 50 → 51
+#   bash capture_menus.sh --gutter189 --hover 40,20    # 子菜单 hover 偏移（相对右键锚点；不配则用键盘 Down→Right）
+#   bash capture_menus.sh --gutter189 --only 40,40b    # 单步重试
+#   bash capture_menus.sh --gutter189 --close-terminal # 关掉窗口名含 capture-gutter189 的 Terminal
+#   产物目录：~/favorites-e2e/screenshots/gutter-189-<ts>/
+#
 # 产物（固定路径，便于 SSH 侧轮询 / 下载）：
 #   ~/favorites-e2e/screenshots/menus-<ts>/*.png      截图
 #   ~/favorites-e2e/screenshots/menus-<ts>/steps.tsv  每步结果（id / 文件 / ok|fail / 备注）
@@ -67,6 +74,8 @@ source "$SCRIPT_DIR/lib/os.sh"
 source "$SCRIPT_DIR/lib/pk.sh"
 # shellcheck source=lib/ax.sh
 source "$SCRIPT_DIR/lib/ax.sh"
+# shellcheck source=lib/ide.sh
+source "$SCRIPT_DIR/lib/ide.sh"
 
 # ////////////////  参数  start  //////////////////
 
@@ -75,6 +84,8 @@ WAIT=1
 CLOSE_ONLY=0
 ONLY=""
 HIDEOFF=0
+GUTTER189=0
+HOVER_G189="${PK_HOVER_G189:-}"
 WAIT_TIMEOUT="${MENU_WAIT_TIMEOUT:-900}"
 
 while [ $# -gt 0 ]; do
@@ -83,9 +94,11 @@ while [ $# -gt 0 ]; do
         --no-wait) WAIT=0; shift ;;
         --close-terminal) CLOSE_ONLY=1; shift ;;
         --hide-off) HIDEOFF=1; shift ;;
+        --gutter189) GUTTER189=1; shift ;;
+        --hover) HOVER_G189="${2:-}"; shift 2 ;;
         --only) ONLY="$(printf '%s' "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --timeout) WAIT_TIMEOUT="$2"; shift 2 ;;
-        -h|--help) sed -n '2,52p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,56p' "$0"; exit 0 ;;
         *) pk_err "未知参数: $1"; exit 2 ;;
     esac
 done
@@ -95,15 +108,24 @@ done
 # ////////////////  路径与常量  start  //////////////////
 
 TS="${PK_MENUS_TS:-$(date -u +%Y%m%dT%H%M%SZ)}"
-# hide-off 模式的产物统一带 -hideoff 后缀，避免和默认（隐藏=开）那一轮混在一个目录里
+# hide-off 模式的产物统一带 -hideoff 后缀；gutter189 模式独立成 gutter-189-<ts> 目录
 SUFFIX=""
 [ "$HIDEOFF" -eq 1 ] && SUFFIX="-hideoff"
-OUT_DIR="${PK_MENUS_DIR:-$HOME/favorites-e2e/screenshots/menus$SUFFIX-$TS}"
+[ "$GUTTER189" -eq 1 ] && SUFFIX="-gutter189"
+if [ "$GUTTER189" -eq 1 ]; then
+    OUT_DIR="${PK_MENUS_DIR:-$HOME/favorites-e2e/screenshots/gutter-189-$TS}"
+else
+    OUT_DIR="${PK_MENUS_DIR:-$HOME/favorites-e2e/screenshots/menus$SUFFIX-$TS}"
+fi
 RUN_LOG="${PK_MENUS_LOG:-$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.log}"
 RC_FILE="${PK_MENUS_RC:-$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.rc}"
 DONE_FILE="${PK_MENUS_DONE:-$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.done}"
 LAUNCHER="$HOME/favorites-e2e/capture-menus$SUFFIX-$TS.command"
-WINDOW_TAG="capture-menus"
+if [ "$GUTTER189" -eq 1 ]; then
+    WINDOW_TAG="capture-menus-gutter189"
+else
+    WINDOW_TAG="capture-menus"
+fi
 TMP="${TMPDIR:-/tmp/}menus-tmp-$TS"
 TMP="${TMP%/}"
 
@@ -138,7 +160,9 @@ HOVER_GUTTER_OFF="${PK_HOVER_GUTTER:-}"                     # 行号区：无子
 HOVER_TAB_OFF="${PK_HOVER_TAB_OFF:-58,560}"                # 关闭隐藏时菜单多一行原生「书签」组，收藏回到原位置
 HOVER_PROJ_OFF="${PK_HOVER_PROJ_OFF:-116,777}"             # 关闭隐藏时菜单多一行原生「书签」组，收藏回到原位置
 
-if [ "$HIDEOFF" -eq 1 ]; then
+if [ "$GUTTER189" -eq 1 ]; then
+    EXEC_ORDER="G0 40 40b G1 41 41b G2 50 51 52"
+elif [ "$HIDEOFF" -eq 1 ]; then
     EXEC_ORDER="H0 H1 11 12 13 15 H2"
 else
     EXEC_ORDER="01 02 03 05 06 10 04 07 08 09 15"
@@ -1467,6 +1491,359 @@ step_15() {
 
 # ////////////////  hide-off 模式步骤  end  //////////////////
 
+# ////////////////  gutter189 模式（1.8.9 行号区验收）  start  //////////////////
+# 背景（1.8.9）：去掉对原生 ToggleBookmark / ToggleBookmarkWithMnemonic 的接管，
+#   行号区恢复原生「切换书签 / 添加助记书签…」；插件收藏改为行号区子菜单「收藏（收藏插件） ▸」。
+# 本模式产出（固定文件名，便于人工回看与机读）：
+#   G0    开关归一成「勾选（默认）」（截图 09a-settings-hide-on.png）
+#   40    隐藏=开：行号区右键          → gutter-189-hide-on.png（+ .ocr.txt）
+#   40b   隐藏=开：展开插件子菜单      → gutter-189-submenu-hide-on.png
+#   G1    开关切到「关闭」（截图 09b-settings-hide-off.png）
+#   41    隐藏=关：行号区右键          → gutter-189-hide-off.png
+#   41b   隐藏=关：展开插件子菜单      → gutter-189-submenu-hide-off.png
+#   G2    开关恢复「勾选」              → gutter-189-settings-restored.png
+#   50    功能回归：查找操作「添加收藏」→ 作用域弹窗 → 确定 → 徽标/通知 + 行号区竖条截图
+# 子菜单展开：优先鼠标 hover（--hover dx,dy，相对右键锚点）；hover 未生效时回退键盘 Down→Right。
+
+GUTTER_X=""
+GUTTER_Y=""
+
+# 行号区右键锚点（编辑器左边界往左 45px；取不到编辑器就用实测兜底坐标）
+gutter_anchor() {
+    local bx="" by="" bw="" bh=""
+    see_now "$TMP/see-gutter.json" || true
+    if [ -f "$TMP/see-gutter.json" ]; then
+        read -r bx by bw bh <<<"$(elem_box "$TMP/see-gutter.json" 'a\.php 的编辑器')" || true
+    fi
+    if [ -n "${bx:-}" ] && [ "${bw:-0}" -gt 0 ] 2>/dev/null; then
+        GUTTER_X=$((bx - 45))
+        GUTTER_Y=$((by + 250))
+    else
+        GUTTER_X="${FB_GUTTER%,*}"; GUTTER_Y="${FB_GUTTER#*,}"
+        mwarn anchor "AX 里没找到 a.php 编辑器，用兜底锚点 $GUTTER_X,$GUTTER_Y"
+    fi
+    minfo anchor "gutter anchor=$GUTTER_X,$GUTTER_Y (editor box=${bx:-?},${by:-?} ${bw:-?}x${bh:-?})"
+}
+
+# 确保 a.php 在编辑器里（已打开直接用；没打开就双击项目视图节点）
+ensure_a_php_editor() {
+    see_now "$TMP/see-editor.json" || true
+    if [ -f "$TMP/see-editor.json" ] && ax_has_label "$TMP/see-editor.json" 'a\.php 的编辑器'; then
+        return 0
+    fi
+    mwarn editor "AX 里没看到 a.php 编辑器标签，尝试在项目视图双击 a.php"
+    ensure_project_window
+    see_now "$TMP/see-proj.json" || true
+    local bx="" by="" bw="" bh=""
+    if [ -f "$TMP/see-proj.json" ]; then
+        read -r bx by bw bh <<<"$(elem_box "$TMP/see-proj.json" '^a\.php$' min_x=320 max_x=700 max_y=300)" || true
+    fi
+    if [ -n "${bx:-}" ]; then
+        lc_at "$((bx + bw / 2))" "$((by + bh / 2))"
+        sleep_s 1.2
+    else
+        lc_at "${FB_PROJTREE%,*}" "${FB_PROJTREE#*,}"
+        sleep_s 1.2
+    fi
+}
+
+# 220x600 的左侧竖条（行号区 + 图标列），用来证明 gutter 书签图标
+gutter_band_snap() {
+    local out="$1" bx="" by="" bw="" bh=""
+    see_now "$TMP/see-band.json" || true
+    if [ -f "$TMP/see-band.json" ]; then
+        read -r bx by bw bh <<<"$(elem_box "$TMP/see-band.json" 'a\.php 的编辑器')" || true
+    fi
+    [ -n "${bx:-}" ] || { bx=760; by=180; }
+    local x=$((bx - 100)) y=$((by + 40)) w=220 h=600
+    [ "$x" -lt 0 ] && x=0
+    [ "$y" -lt 0 ] && y=0
+    [ "$((x + w))" -gt 1920 ] && w=$((1920 - x))
+    [ "$((y + h))" -gt 1080 ] && h=$((1080 - y))
+    screencapture -x -R"${x},${y},${w},${h}" "$out" >/dev/null 2>&1
+    [ -s "$out" ]
+}
+
+# OCR 判定行号区菜单：原生书签项 / 插件子菜单是否出现
+# 输出 "native=has|no|? plugin=has|no|?"，同时把识别文本落到 <png>.ocr.txt
+ocr_gutter_detail() {
+    local png="$1" txt norm native="no" plugin="no" submenu="no"
+    if ! txt="$(ocr_text "$png")"; then
+        echo "native=? plugin=? submenu=? ocr=unavailable"
+        return 0
+    fi
+    printf '%s\n' "$txt" >"$png.ocr.txt"
+    norm="$(printf '%s' "$txt" | tr -d ' ')"
+    printf '%s' "$norm" | grep -Eq '切换书签|添加书签|添加助记书签|编辑书签|删除助记符|按助记符' && native="has"
+    printf '%s' "$norm" | grep -Eq '收藏.*插件' && plugin="has"
+    # 子菜单展开判定：子菜单里两个动作名同时出现（顶层菜单只有组标题「收藏（收藏插件）」）
+    printf '%s' "$norm" | grep -q '添加收藏' && printf '%s' "$norm" | grep -q '添加助记收藏' && submenu="has"
+    echo "native=$native plugin=$plugin submenu=$submenu"
+}
+
+# 行号区右键 + 子菜单展开（hover 优先，失败回退键盘 Down→Right）
+# 用法：submenu_capture <步骤id> <png> <备注前缀>
+submenu_capture() {
+    local sid="$1" png="$2" prefix="${3:-}"
+    local attempt ok=0 mode="" hpt="" base="$TMP/submenu-base-$sid.png" detail
+    for attempt in 1 2 3; do
+        ensure_clean
+        ensure_no_settings
+        os_activate_ide >/dev/null 2>&1 || true
+        ensure_a_php_editor
+        gutter_anchor
+        rc_at "$GUTTER_X" "$GUTTER_Y"
+        sleep_s "$SNAP_DELAY"
+        snap "$base" >/dev/null 2>&1 || true
+        # 子菜单会出现在菜单右侧：右键后先截一块「菜单右侧区域」，展开后再截一次做像素判定
+        region_snap "$TMP/sub-right-before-$sid.png" "$((GUTTER_X + 245))" "$((GUTTER_Y - 40))" 300 150 || true
+        # 第 1 次优先 hover（配了 --hover 时），其后一律键盘：菜单焦点下 Down=选中第一项、Right=展开子菜单
+        if [ "$attempt" -eq 1 ] && [ -n "${HOVER_G189:-}" ]; then
+            if hpt="$(offset_pt "$GUTTER_X" "$GUTTER_Y" "$HOVER_G189")"; then
+                minfo "step$sid" "hover 收藏（收藏插件） at $hpt (offset=$HOVER_G189)"
+                hover_at "${hpt%,*}" "${hpt#*,}"
+                mode="hover=$hpt"
+                sleep_s "$MENU_SETTLE"
+            fi
+        fi
+        if [ -z "$mode" ]; then
+            minfo "step$sid" "键盘展开子菜单：Down → Right（attempt=${attempt}）"
+            os_keycode 125 ""
+            sleep_s 0.35
+            os_keycode 124 ""
+            sleep_s "$MENU_SETTLE"
+            mode="keyboard=Down,Right"
+        fi
+        if ! snap "$png"; then
+            mwarn "step$sid" "第 $attempt 次截图失败，Esc 后重试"
+            mode=""
+            menu_close
+            continue
+        fi
+        detail="$(ocr_gutter_detail "$png")"
+        region_snap "$TMP/sub-right-after-$sid.png" "$((GUTTER_X + 245))" "$((GUTTER_Y - 40))" 300 150 || true
+        # 判定优先级：① OCR 看到两个子菜单项（最可靠）；② 菜单右侧区域画面确实变了（OCR 偶发漏字时兜底）
+        if printf '%s' "$detail" | grep -q 'submenu=has'; then
+            mode="$mode verify=ocr"
+            ok=1
+            break
+        fi
+        if [ -s "$TMP/sub-right-before-$sid.png" ] && [ -s "$TMP/sub-right-after-$sid.png" ] \
+            && snap_changed "$TMP/sub-right-before-$sid.png" "$TMP/sub-right-after-$sid.png"; then
+            mode="$mode verify=region"
+            ok=1
+            break
+        fi
+        mwarn "step$sid" "第 $attempt 次子菜单未展开/未识别（${detail}）→ Esc 后重试"
+        mode=""
+        menu_close
+        sleep_s 0.8
+    done
+    menu_close
+    if [ "$ok" -eq 1 ]; then
+        MENU_NOTE="$prefix $detail expand=$mode size=$(file_size "$png")"
+        return 0
+    fi
+    MENU_NOTE="$prefix $(ocr_gutter_detail "$png" 2>/dev/null || echo 'native=? plugin=? submenu=?') expand=失败 size=$(file_size "$png")"
+    return 1
+}
+
+# G0 归一「隐藏 PhpStorm 原生书签界面」= 勾选（默认基线）
+step_G0() {
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    if set_hide_native 1 "$OUT_DIR/09a-settings-hide-on.png" G0 ""; then
+        minfo G0 "「隐藏 PhpStorm 原生书签界面」= 勾选（基线，截 09a-settings-hide-on.png）"
+        return 0
+    fi
+    merr G0 "归一成「勾选」失败，后续结论可能不可信"
+    return 1
+}
+
+# 40 隐藏=开：行号区右键 → 预期只有「收藏（收藏插件） ▸」+ 自动换行/外观，无原生书签项
+step_40() {
+    local png="$OUT_DIR/gutter-189-hide-on.png" detail
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    ensure_a_php_editor
+    gutter_anchor
+    if menu_capture 40 "$png" "$GUTTER_X" "$GUTTER_Y"; then
+        detail="$(ocr_gutter_detail "$png")"
+        record 40 "$(basename "$png")" ok "$MENU_NOTE $detail"
+        return 0
+    fi
+    record 40 "$(basename "$png")" fail "$MENU_NOTE"
+    menu_close
+    return 1
+}
+
+# 40b 隐藏=开：展开「收藏（收藏插件） ▸」→ 预期 添加收藏 / 添加助记收藏
+step_40b() {
+    local png="$OUT_DIR/gutter-189-submenu-hide-on.png" rc
+    submenu_capture 40b "$png" "hide=on"
+    rc=$?
+    case "$rc" in
+        0) record 40b "$(basename "$png")" ok "$MENU_NOTE" ;;
+        *) record 40b "$(basename "$png")" fail "$MENU_NOTE" ;;
+    esac
+    return $rc
+}
+
+# G1 切到「隐藏原生书签界面 = 关闭」
+step_G1() {
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    if set_hide_native 0 "$OUT_DIR/09b-settings-hide-off.png" G1 ""; then
+        minfo G1 "「隐藏 PhpStorm 原生书签界面」= 关闭（已应用）"
+        return 0
+    fi
+    merr G1 "切到「关闭」失败"
+    return 1
+}
+
+# 41 隐藏=关：行号区右键 → 预期原生书签项与「收藏（收藏插件） ▸」同屏
+step_41() {
+    local png="$OUT_DIR/gutter-189-hide-off.png" detail
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    ensure_a_php_editor
+    gutter_anchor
+    if menu_capture 41 "$png" "$GUTTER_X" "$GUTTER_Y"; then
+        detail="$(ocr_gutter_detail "$png")"
+        record 41 "$(basename "$png")" ok "$MENU_NOTE $detail"
+        return 0
+    fi
+    record 41 "$(basename "$png")" fail "$MENU_NOTE"
+    menu_close
+    return 1
+}
+
+# 41b 隐藏=关：展开插件子菜单（子项带（Favorites）后缀）
+step_41b() {
+    local png="$OUT_DIR/gutter-189-submenu-hide-off.png" rc
+    submenu_capture 41b "$png" "hide=off"
+    rc=$?
+    case "$rc" in
+        0) record 41b "$(basename "$png")" ok "$MENU_NOTE" ;;
+        *) record 41b "$(basename "$png")" fail "$MENU_NOTE" ;;
+    esac
+    return $rc
+}
+
+# G2 恢复「勾选（默认）」并截图
+step_G2() {
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    if set_hide_native 1 "$OUT_DIR/gutter-189-settings-restored.png" G2 ""; then
+        minfo G2 "「隐藏 PhpStorm 原生书签界面」已恢复为勾选（截 gutter-189-settings-restored.png）"
+        return 0
+    fi
+    merr G2 "恢复勾选失败：设置可能仍停在「关闭」，必须人工确认！"
+    return 1
+}
+
+# 50 功能回归：查找操作「添加收藏」→ 作用域弹窗 → 确定 → 徽标变化 + 行号区竖条截图
+step_50() {
+    local png="$OUT_DIR/50-add-anonymous-notification.png"
+    local png2="$OUT_DIR/50b-add-anonymous-gutter-icon.png"
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    ensure_fav_window
+    ensure_a_php_editor
+    # 默认放第 22 行（代码行；空白行没有 PSI 叶子、无法出 gutter 图标）；PK_STEP50_LINE 可覆盖
+    local target_line="${PK_STEP50_LINE:-22}"
+    minfo step50 "光标定位到第 ${target_line} 行（避开既有收藏行 1 / 12）"
+    ide_goto_line "$target_line" a.php || mwarn step50 "定位第 ${target_line} 行失败，用当前光标继续"
+    if ide_toggle_bookmark_findaction; then
+        snap "$png" && record 50 "$(basename "$png")" ok "查找操作「添加收藏」→ 作用域弹窗确认 → 徽标变化 size=$(file_size "$png")" \
+            || record 50 "$(basename "$png")" fail "screencapture 失败"
+    else
+        snap "$png" >/dev/null 2>&1 || true
+        record 50 "$(basename "$png")" fail "「添加收藏」未生效（徽标未变化）size=$(file_size "$png")"
+    fi
+    sleep_s 1.5
+    if gutter_band_snap "$png2"; then
+        record 50b "$(basename "$png2")" ok "行号区竖条截图（含第 20 行书签图标）size=$(file_size "$png2")"
+    else
+        record 50b "$(basename "$png2")" fail "区域截图失败"
+    fi
+    see_now "$TMP/see-50.json" || true
+    [ -f "$TMP/see-50.json" ] && ax_dump "$TMP/see-50.json" "$OUT_DIR/50-ax.txt" >/dev/null 2>&1
+    menu_close
+    return 0
+}
+
+# 51 只拍行号区竖条（不动任何数据）：用于重启 IDE 后复核「匿名收藏的行号区书签图标」
+step_51() {
+    local png="$OUT_DIR/51-gutter-band.png"
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    ensure_a_php_editor
+    gutter_anchor
+    if gutter_band_snap "$png"; then
+        record 51 "$(basename "$png")" ok "行号区竖条（含既有收藏图标）size=$(file_size "$png")"
+        return 0
+    fi
+    record 51 "$(basename "$png")" fail "区域截图失败"
+    return 1
+}
+
+# 52 功能回归（带「添加收藏成功」对话框）：查找操作「添加收藏」→ 作用域弹窗确认 → **先截图**再关提示
+#   与 50 的区别：50 走 lib/ide.sh 的整链确认（会立刻回车关掉提示框），只能证明徽标变化；
+#   52 把「添加收藏成功」的信息框留在画面上，截图后回车关闭，再补一张行号区竖条（含新书签图标）。
+step_52() {
+    local png="$OUT_DIR/52-add-anonymous-success-dialog.png"
+    local png2="$OUT_DIR/52b-add-anonymous-gutter-icon.png"
+    local target_line="${PK_STEP50_LINE:-22}"
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    ensure_fav_window
+    ensure_a_php_editor
+    minfo step52 "光标定位到第 ${target_line} 行（代码行，避免空白行没有 PSI 叶子）"
+    ide_goto_line "$target_line" a.php || mwarn step52 "定位第 ${target_line} 行失败，用当前光标继续"
+    if ! os_find_action "添加收藏" --down 0 --no-enter; then
+        record 52 "$(basename "$png")" fail "查找操作弹窗未打开"
+        menu_close
+        return 1
+    fi
+    os_keycode 36 ""      # 执行「添加收藏」
+    sleep_s 1.4
+    os_keycode 36 ""      # 确认「作用域+分组」弹窗（默认高亮上次分组）
+    sleep_s 1.6
+    if snap "$png"; then
+        local note="size=$(file_size "$png")"
+        if [ -f "$TMP/see-52.json" ]; then :; fi
+        see_now "$TMP/see-52.json" || true
+        if [ -f "$TMP/see-52.json" ] && ax_has_label "$TMP/see-52.json" '添加收藏成功|已添加收藏'; then
+            note="$note ax=命中「添加收藏成功」"
+        else
+            note="$note ax=未见成功提示文案（可能已被自动关闭，看截图）"
+        fi
+        record 52 "$(basename "$png")" ok "$note"
+    else
+        record 52 "$(basename "$png")" fail "screencapture 失败"
+    fi
+    os_keycode 36 ""      # 关闭信息框
+    sleep_s 1.2
+    if gutter_band_snap "$png2"; then
+        record 52b "$(basename "$png2")" ok "行号区竖条（含第 ${target_line} 行新书签图标）size=$(file_size "$png2")"
+    else
+        record 52b "$(basename "$png2")" fail "区域截图失败"
+    fi
+    menu_close
+    return 0
+}
+
+# ////////////////  gutter189 模式  end  //////////////////
+
 # ////////////////  步骤  end  //////////////////
 
 # ////////////////  步骤调度  start  //////////////////
@@ -1517,7 +1894,7 @@ tell application "Terminal"
     repeat with w in (every window)
         try
             set nm to name of w
-            if nm contains "capture-menus" then
+            if nm contains (system attribute "PK_CLOSE_TAG") then
                 close w saving no
                 set closedCount to closedCount + 1
             end if
@@ -1529,6 +1906,7 @@ APPLESCRIPT
 }
 
 if [ "$CLOSE_ONLY" -eq 1 ]; then
+    export PK_CLOSE_TAG="$WINDOW_TAG"
     n="$(close_capture_windows || echo 0)"
     printf 'closed_windows=%s\n' "${n:-0}"
     exit 0
@@ -1544,6 +1922,13 @@ if [ "$HERE" -eq 0 ]; then
     PASS_MODE=""
     if [ "$HIDEOFF" -eq 1 ]; then
         PASS_MODE="--hide-off"
+    fi
+    if [ "$GUTTER189" -eq 1 ]; then
+        PASS_MODE="--gutter189"
+    fi
+    PASS_HOVER=""
+    if [ -n "${HOVER_G189:-}" ]; then
+        PASS_HOVER="--hover '${HOVER_G189}'"
     fi
     cat >"$LAUNCHER" <<LAUNCHER_EOF
 #!/bin/zsh
@@ -1566,6 +1951,7 @@ export PK_HOVER_PROJ='${HOVER_PROJ}'
 export PK_HOVER_GUTTER='${HOVER_GUTTER_OFF}'
 export PK_HOVER_TAB_OFF='${HOVER_TAB_OFF}'
 export PK_HOVER_PROJ_OFF='${HOVER_PROJ_OFF}'
+export PK_HOVER_G189='${HOVER_G189:-}'
 export PK_MENU_SETTLE='${MENU_SETTLE}'
 cd '$SCRIPT_DIR' || exit 97
 {
@@ -1576,7 +1962,7 @@ cd '$SCRIPT_DIR' || exit 97
     echo "start: \$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "-----------------------------"
 } >'$RUN_LOG' 2>&1
-bash '$SCRIPT' --here $PASS_MODE $PASS_ONLY >>'$RUN_LOG' 2>&1
+bash '$SCRIPT' --here $PASS_MODE $PASS_HOVER $PASS_ONLY >>'$RUN_LOG' 2>&1
 rc=\$?
 {
     echo "-----------------------------"

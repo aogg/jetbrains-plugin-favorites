@@ -31,3 +31,10 @@ artifacts/*
 !evidence/hide-native-*/*/*.md
 !evidence/hide-native-*/*/*.txt
 !evidence/hide-native-*/*/*.tsv
+
+# 1.8.9 行号区验收证据（2026-12-03）：截图 + OCR 文本 + steps.tsv + manifest 入库
+!evidence/gutter-189-*/
+!evidence/gutter-189-*/*.png
+!evidence/gutter-189-*/*.md
+!evidence/gutter-189-*/*.txt
+!evidence/gutter-189-*/*.tsv
