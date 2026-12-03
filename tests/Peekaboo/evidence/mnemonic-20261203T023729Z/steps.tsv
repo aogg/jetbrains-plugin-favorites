@@ -1,0 +1,16 @@
+20	20-editor-before.png	ok	window_title=FavoritesE2E – a.php cursor=12:1 windows=[FavoritesE2E – a.php] size=683501
+21	21-cursor-line12.png	ok	status=12:31 note=x=1077 y=393 lh=25.4375 attempt=1 size=685600
+22	22-findaction-mnemonic.png	ok	查找操作弹窗已粘贴「添加助记收藏」size=685574
+23	23-scope-dialog.png	ok	标题=添加到哪个收藏分组? windows=[, FavoritesE2E – a.php] size=720874
+24	24-mnemonic-dialog.png	ok	标题=选择助记符（项目收藏） 确定enabled=none size=681682
+25	25-mnemonic-selected-6.png	ok	助记符=6 按钮=(1044,412 78x34) 对话框仍在=yes 确定enabled=none size=680802
+26	26-added-notification.png	ok	dialog_clicked=1 size=645561 ax=命中通知文案
+27	27-editor-gutter-icon-6.png	ok	第 12 行行号区应出现 [6] 图标 size=688816
+27b	27b-mnemonic-gutter-zoom.png	ok	放大 x=755 y=365 200x56 → 1260px size=80569
+28	28-xml-mnemonic.txt	ok	key=6 lineNumber=11 filePath=a.php type=LINE scope=项目 listName=B badge=3
+29	29-tree-mnemonic-entry.png	ok	条目 [6] 12:… at 390,361 68x24 size=690151
+30	30-before-jump-line30.png	ok	status=30:31 note=x=1077 y=851 lh=25.4375 attempt=1 size=690268
+31	31-after-gutter-click-jump.png	ok	点击行号区图标跳转成功：dx=50 dy=16 at 795,409 status=12:1
+32	32-after-ctrl6-jump.png	ok	key=Ctrl+6 status=12:1 命中 最终status=12:1 size=689396
+33a	33a-open-bphp.png	ok	b.php 已打开 window_title=FavoritesE2E – b.php size=634746
+33	33-jump-from-other-file.png	ok	从 b.php 跳回成功：key=Ctrl+6 status=12:1 命中 window_title=FavoritesE2E – a.php status=12:1 size=686675

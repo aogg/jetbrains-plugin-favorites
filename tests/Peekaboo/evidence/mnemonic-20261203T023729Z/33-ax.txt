@@ -1,0 +1,201 @@
+# app=PhpStorm window=FavoritesE2E – a.php elements=472
+elem_5 | button         | 项目: FavoritesE2E，菜单            | 338,45 149x40 | actionable=True enabled=True
+elem_6 | button         | 版本控制，菜单                        | 487,45 96x40 | actionable=True enabled=True
+elem_8 | button         | 开始侦听 PHP 调试连接                  | 1136,45 40x40 | actionable=True enabled=True
+elem_10 | button         | 当前文件, 运行/调试配置                  | 1188,45 96x40 | actionable=True enabled=True
+elem_11 | button         | 运行 'a.php'                     | 1284,45 34x40 | actionable=True enabled=True
+elem_12 | button         | 调试 'a.php'                     | 1318,45 34x40 | actionable=True enabled=True
+elem_13 | button         | 更多操作                           | 1352,45 34x40 | actionable=True enabled=True
+elem_14 | button         | 按钮                             | 1386,45 34x40 | actionable=False enabled=False
+elem_15 | button         | Install an Agent，菜单            | 1436,45 144x40 | actionable=True enabled=True
+elem_16 | button         | 随处搜索                           | 1580,45 40x40 | actionable=True enabled=True
+elem_17 | button         | IDE 和项目设置                      | 1620,45 40x40 | actionable=True enabled=True
+elem_22 | button         | 内置预览                           | 0,0 26x24 | actionable=True enabled=True
+elem_23 | button         | Chrome (⌥F2)                   | 0,0 26x24 | actionable=True enabled=True
+elem_24 | button         | Firefox (⌥F2)                  | 0,0 26x24 | actionable=True enabled=True
+elem_25 | button         | Safari (⌥F2)                   | 0,0 26x24 | actionable=True enabled=True
+elem_27 | button         | 代码已更改:                         | 0,0 85x24 | actionable=False enabled=False
+elem_28 | button         | 隐藏                             | 0,0 26x24 | actionable=True enabled=True
+elem_30 | button         | 同步更改                           | 0,0 26x24 | actionable=False enabled=False
+elem_31 | button         | 隐藏此通知                          | 0,0 26x24 | actionable=False enabled=False
+elem_35 | button         | 上一个高亮显示错误                      | 1577,131 21x22 | actionable=True enabled=True
+elem_36 | button         | 下一个高亮显示错误                      | 1598,131 20x22 | actionable=True enabled=True
+elem_45 | button         | 最近的文件、标签页操作等                   | 1588,96 26x24 | actionable=True enabled=True
+elem_49 | button         | 选项                             | 0,0 26x24 | actionable=True enabled=True
+elem_50 | button         | 隐藏                             | 0,0 26x24 | actionable=True enabled=True
+elem_53 | button         | 按添加顺序                          | 640,129 113x34 | actionable=True enabled=True
+elem_404 | button         | 添加收藏                           | 302,164 26x24 | actionable=True enabled=True
+elem_405 | button         | 删除收藏                           | 328,164 26x24 | actionable=True enabled=True
+elem_406 | button         | 重命名别名                          | 354,164 26x24 | actionable=True enabled=True
+elem_407 | button         | 添加助记收藏                         | 380,164 26x24 | actionable=True enabled=True
+elem_408 | button         | 导入原生书签                         | 406,164 26x24 | actionable=True enabled=True
+elem_409 | button         | 配置共享项目                         | 432,164 26x24 | actionable=True enabled=True
+elem_410 | button         | 全部展开                           | 458,164 26x24 | actionable=True enabled=True
+elem_411 | button         | 全部折叠                           | 484,164 26x24 | actionable=True enabled=True
+elem_412 | button         | 刷新                             | 510,164 26x24 | actionable=True enabled=True
+elem_413 | button         | 收藏设置                           | 536,164 26x24 | actionable=True enabled=True
+elem_414 | button         | 新建规则                           | 562,164 26x24 | actionable=True enabled=True
+elem_415 | button         | 刷新规则                           | 588,164 26x24 | actionable=True enabled=True
+elem_417 | button         | 项目                             | 260,86 37x40 | actionable=True enabled=True
+elem_418 | button         | 智能体会话                          | 260,126 37x40 | actionable=True enabled=True
+elem_419 | button         | 结构                             | 260,217 37x40 | actionable=True enabled=True
+elem_420 | button         | Favorites                      | 260,166 37x40 | actionable=True enabled=True
+elem_421 | button         | 更多                             | 260,257 37x40 | actionable=True enabled=True
+elem_422 | button         | 问题                             | 260,865 37x40 | actionable=True enabled=True
+elem_423 | button         | 终端                             | 260,825 37x40 | actionable=True enabled=True
+elem_424 | button         | 服务                             | 260,785 37x40 | actionable=True enabled=True
+elem_425 | button         | 版本控制                           | 260,905 37x40 | actionable=True enabled=True
+elem_427 | button         | 通知                             | 1623,86 37x40 | actionable=True enabled=True
+elem_428 | button         | 数据库                            | 1623,126 37x40 | actionable=True enabled=True
+elem_432 | button         | FavoritesE2E                   | 270,948 100x20 | actionable=True enabled=True
+elem_433 | button         | a.php                          | 370,948 79x20 | actionable=True enabled=True
+elem_434 | button         | AService, 类                    | 449,948 98x20 | actionable=True enabled=True
+elem_438 | button         | PHP: 8.2                       | 1239,945 69x30 | actionable=True enabled=True
+elem_439 | button         | 12:1                           | 1308,945 39x30 | actionable=True enabled=True
+elem_440 | button         | LF                             | 1347,945 31x30 | actionable=True enabled=True
+elem_441 | button         | UTF-8                          | 1378,945 55x30 | actionable=True enabled=True
+elem_442 | button         | 4 个空格                          | 1465,945 87x30 | actionable=True enabled=True
+elem_444 | button         | 4 个空格                          | 1493,951 51x18 | actionable=True enabled=True
+elem_445 | button         | 按钮                             | 0,0 16x30 | actionable=True enabled=True
+elem_446 | button         | MCP 服务器(已禁用)                   | 1552,945 34x30 | actionable=True enabled=True
+elem_447 | button         | 开始侦听 PHP 调试连接                  | 1433,945 32x30 | actionable=True enabled=True
+elem_448 | button         | 将文件设为只读                        | 1586,945 32x30 | actionable=True enabled=True
+elem_449 | button         | 发生了 IDE 错误                     | 1618,945 32x30 | actionable=True enabled=True
+elem_451 | button         | 关闭按钮                           | 272,57 16x16 | actionable=True enabled=True
+elem_452 | button         | 全屏幕按钮                          | 312,57 16x16 | actionable=True enabled=True
+elem_455 | button         | 最小化按钮                          | 292,57 16x16 | actionable=True enabled=True
+elem_39 | textField      | a.php 的编辑器                     | 845,92 775x1276 | actionable=True enabled=True
+elem_51 | textField      | 搜索                             | 301,129 301x34 | actionable=True enabled=True
+menuitem_470 | textField      | 搜索                             | -1,1057 354x24 | actionable=True enabled=True
+elem_443 | image          | 图像                             | 1473,952 16x16 | actionable=False enabled=True
+elem_450 | image          | 图像                             | 1626,951 16x18 | actionable=False enabled=True
+elem_1 | group          | 根窗格                            | 260,45 1400x930 | actionable=False enabled=True
+elem_2 | group          | 0                              | 260,45 1400x40 | actionable=False enabled=True
+elem_3 | group          | 主工具栏 ⌥⇞                        | 338,45 1322x40 | actionable=False enabled=True
+elem_4 | group          | 0                              | 338,45 245x40 | actionable=False enabled=True
+elem_7 | group          | 0                              | 1136,45 524x40 | actionable=False enabled=True
+elem_9 | group          | 0                              | 1176,45 260x40 | actionable=False enabled=True
+elem_20 | group          | 0                              | 0,0 40x34 | actionable=False enabled=True
+elem_21 | group          | 操作工具栏                          | 0,0 118x34 | actionable=False enabled=True
+elem_26 | group          | 0                              | 0,0 40x34 | actionable=False enabled=True
+elem_29 | group          | 操作工具栏                          | 0,0 40x34 | actionable=False enabled=True
+elem_32 | group          | 操作工具栏                          | 1511,129 109x26 | actionable=False enabled=True
+elem_38 | group          | 0                              | 762,92 83x1276 | actionable=False enabled=True
+elem_44 | group          | 操作工具栏                          | 1588,96 26x25 | actionable=False enabled=True
+elem_46 | group          | Favorites 工具窗口                 | 298,85 462x860 | actionable=False enabled=True
+elem_48 | group          | 操作工具栏                          | 0,0 72x24 | actionable=False enabled=True
+elem_403 | group          | 操作工具栏                          | 302,164 454x24 | actionable=False enabled=True
+elem_416 | group          | 左侧工具栏                          | 260,85 38x860 | actionable=False enabled=True
+elem_426 | group          | 右侧工具栏                          | 1622,85 38x860 | actionable=False enabled=True
+elem_429 | group          | 状态栏                            | 260,945 1400x30 | actionable=False enabled=True
+elem_431 | group          | 导航栏                            | 270,948 904x23 | actionable=False enabled=True
+elem_453 | group          | 组                              | 313,57 14x16 | actionable=False enabled=None
+elem_454 | group          | 组                              | 313,57 14x16 | actionable=False enabled=None
+elem_42 | checkbox       | a.php                          | 765,88 95x41 | actionable=True enabled=True
+elem_43 | checkbox       | b.php                          | 859,88 96x41 | actionable=True enabled=True
+menuitem_456 | menu           | 菜单栏                            | 0,0 1920x24 | actionable=True enabled=True
+elem_0 | other          | FavoritesE2E – a.php           | 260,45 1400x930 | actionable=False enabled=None
+elem_18 | other          | a.php                          | 762,87 858x856 | actionable=False enabled=True
+elem_19 | other          | 37                             | 1602,155 18x788 | actionable=False enabled=True
+elem_33 | other          | 1                              | 1520,133 22x18 | actionable=False enabled=True
+elem_34 | other          | 5                              | 1548,133 24x18 | actionable=False enabled=True
+elem_37 | other          | 0                              | 762,129 858x814 | actionable=False enabled=True
+elem_40 | other          | 0                              | 762,129 83x814 | actionable=False enabled=True
+elem_41 | other          | 0                              | 845,129 775x814 | actionable=False enabled=True
+elem_47 | other          | Favorites                      | 301,88 88x41 | actionable=False enabled=True
+elem_52 | other          | 排序:                            | 606,138 30x16 | actionable=False enabled=True
+elem_54 | other          | 0                              | 302,189 454x752 | actionable=False enabled=True
+elem_55 | other          | tree                           | 302,189 454x752 | actionable=False enabled=True
+elem_56 | other          | 项目收藏 (3)                       | 333,193 98x24 | actionable=True enabled=True
+elem_57 | other          | 项目收藏 (3)                       | 333,193 98x24 | actionable=False enabled=True
+elem_58 | other          | 收藏 (0), 文件夹                    | 352,217 72x24 | actionable=False enabled=True
+elem_59 | other          | B (2), 文件夹                     | 352,241 54x24 | actionable=False enabled=True
+elem_60 | other          | sub, 文件夹                       | 371,265 47x24 | actionable=False enabled=True
+elem_61 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_62 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_63 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_64 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_65 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_66 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_67 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_68 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_69 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_70 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_71 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_72 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_73 | other          | a.php                          | 371,337 59x24 | actionable=False enabled=True
+elem_74 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_75 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_76 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_77 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_78 | other          | sub, 文件夹                       | 371,265 47x24 | actionable=False enabled=True
+elem_79 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_80 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_81 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_82 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_83 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_84 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_85 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_86 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_87 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_88 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_89 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_90 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_91 | other          | a.php                          | 371,337 59x24 | actionable=False enabled=True
+elem_92 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_93 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_94 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_95 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_96 | other          | sub, 文件夹                       | 371,265 47x24 | actionable=False enabled=True
+elem_97 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_98 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_99 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_100 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_101 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_102 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_103 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_104 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_105 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_106 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_107 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_108 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_109 | other          | a.php                          | 371,337 59x24 | actionable=False enabled=True
+elem_110 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_111 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_112 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_113 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_114 | other          | C (0), 文件夹                     | 352,385 55x24 | actionable=False enabled=True
+elem_115 | other          | A (1), 文件夹                     | 352,409 53x24 | actionable=False enabled=True
+elem_116 | other          | a.php                          | 371,433 59x24 | actionable=False enabled=True
+elem_117 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_118 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_119 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_120 | other          | a.php                          | 371,433 59x24 | actionable=False enabled=True
+elem_121 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_122 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_123 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_124 | other          | a.php                          | 371,433 59x24 | actionable=False enabled=True
+elem_125 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_126 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_127 | other          | 1:  <?php                      | 390,457 79x24 | actionable=False enabled=True
+elem_128 | other          | 收藏 (0), 文件夹                    | 352,217 72x24 | actionable=False enabled=True
+elem_129 | other          | B (2), 文件夹                     | 352,241 54x24 | actionable=False enabled=True
+elem_130 | other          | sub, 文件夹                       | 371,265 47x24 | actionable=False enabled=True
+elem_131 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_132 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_133 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_134 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_135 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_136 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_137 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_138 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_139 | other          | b.php                          | 390,289 60x24 | actionable=False enabled=True
+elem_140 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_141 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_142 | other          | 1:  <?php                      | 409,313 79x24 | actionable=False enabled=True
+elem_143 | other          | a.php                          | 371,337 59x24 | actionable=False enabled=True
+elem_144 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_145 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_146 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_147 | other          | [6] 12:  , 已加书签                | 390,361 68x24 | actionable=False enabled=True
+elem_148 | other          | sub, 文件夹                       | 371,265 47x24 | actionable=False enabled=True

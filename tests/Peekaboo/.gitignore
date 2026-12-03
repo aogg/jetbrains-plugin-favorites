@@ -11,3 +11,11 @@ artifacts/*
 # 菜单/弹窗截图清单（2026-12-02）：只放行这一组「拍给人看」的界面截图，其余运行证据仍不入库
 !evidence/menus-*/
 !evidence/menus-*/*.png
+
+# 助记收藏完整流程截图（2026-12-03）：与 menus-* 同口径，只放行这一组
+!evidence/mnemonic-*/
+!evidence/mnemonic-*/*.png
+!evidence/mnemonic-*/*.md
+!evidence/mnemonic-*/*.txt
+!evidence/mnemonic-*/*.tsv
+!evidence/mnemonic-*/*.log

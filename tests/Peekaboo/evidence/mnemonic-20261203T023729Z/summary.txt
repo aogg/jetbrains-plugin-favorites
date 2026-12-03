@@ -1,0 +1,8 @@
+mnemonic capture summary
+out_dir: /Users/ao/favorites-e2e/screenshots/mnemonic-20261203T023729Z
+steps: 16 pass=16 fail=0
+mnemonic: 6
+key_work: Ctrl+6
+gutter_dx_hit: 50
+a_php_lines: 46
+a_php_sha256: 0b902d0ba8933f97e347470f7834d9780debbaaaf602e92e533a2dc7e1480bf4

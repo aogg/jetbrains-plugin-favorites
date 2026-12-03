@@ -1,0 +1,148 @@
+===== GUI 会话截图开始 =====
+ts: 20261203T023729Z
+out: /Users/ao/favorites-e2e/screenshots/mnemonic-20261203T023729Z
+launcher: /Users/ao/favorites-e2e/capture-mnemonic-20261203T023729Z.command
+start: 2026-12-03T02:37:30Z
+-----------------------------
+[02:37:30Z] [INFO ] [scene=mnemonic] [module=mnemonic] 助记符 6 未被占用（XML 现有：），本次使用 6
+== peekaboo permissions status --no-remote ==
+Source: local runtime
+Screen Recording (Required): Granted
+Accessibility (Required): Granted
+Event Synthesizing (Optional): Granted
+a.php lines: 46
+a.php sha256: 0b902d0ba8933f97e347470f7834d9780debbaaaf602e92e533a2dc7e1480bf4
+favorites.xml keys: 
+[02:37:32Z] [INFO ] [scene=mnemonic] [module=run] 输出目录: /Users/ao/favorites-e2e/screenshots/mnemonic-20261203T023729Z
+[02:37:32Z] [INFO ] [scene=mnemonic] [module=run] 步骤顺序: 20 21 22 23 24 25 26 27 28 29 30 31 32 33  过滤: <全部>  助记符: 6
+[02:37:32Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 20 START ====================
+[02:37:40Z] [INFO ] [scene=mnemonic] [module=step20] window_title=FavoritesE2E – a.php 光标=12:1 windows=[FavoritesE2E – a.php]
+[02:37:45Z] [INFO ] [scene=mnemonic] [module=step20] record: file=20-editor-before.png result=ok note=window_title=FavoritesE2E – a.php cursor=12:1 windows=[FavoritesE2E – a.php] size=683501
+[02:37:45Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 21 START ====================
+[02:37:53Z] [INFO ] [scene=mnemonic] [module=locate] 编辑器文字区 L=845 T=129 R=1620 B=943 点击列 x=1077 目标行=12
+[02:37:58Z] [INFO ] [scene=mnemonic] [module=locate] 行高标定：y=291 → 行 8，y=698 → 行 24，行高=25.4375px
+[02:38:01Z] [INFO ] [scene=mnemonic] [module=locate] 第 1 次点击 y=393 → 行 12（目标 12，lh=25.4375）
+[02:38:01Z] [INFO ] [scene=mnemonic] [module=locate] 点击定位成功：第 12 行（x=1077 y=393 lh=25.4375 attempt=1）
+[02:38:05Z] [INFO ] [scene=mnemonic] [module=step21] record: file=21-cursor-line12.png result=ok note=status=12:31 note=x=1077 y=393 lh=25.4375 attempt=1 size=685600
+[02:38:05Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 22 START ====================
+[02:38:29Z] [INFO ] [scene=mnemonic] [module=step22] record: file=22-findaction-mnemonic.png result=ok note=查找操作弹窗已粘贴「添加助记收藏」size=685574
+[02:38:29Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 23 START ====================
+[02:38:34Z] [INFO ] [scene=mnemonic] [module=step23] 作用域弹窗阶段：windows=[, FavoritesE2E – a.php] count=2
+[02:38:37Z] [INFO ] [scene=mnemonic] [module=step23] record: file=23-scope-dialog.png result=ok note=标题=添加到哪个收藏分组? windows=[, FavoritesE2E – a.php] size=720874
+[02:38:39Z] [INFO ] [scene=mnemonic] [module=step23] 已进入「选择助记符」对话框（titles=选择助记符（项目收藏）, FavoritesE2E – a.php）
+[02:38:39Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 24 START ====================
+[02:38:43Z] [INFO ] [scene=mnemonic] [module=dialog] 助记符对话框 AX 命中 window-index=0（429 个元素）
+[02:38:46Z] [INFO ] [scene=mnemonic] [module=step24] record: file=24-mnemonic-dialog.png result=ok note=标题=选择助记符（项目收藏） 确定enabled=none size=681682
+[02:38:47Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 25 START ====================
+[02:38:49Z] [INFO ] [scene=mnemonic] [module=dialog] 助记符对话框 AX 命中 window-index=0（382 个元素）
+[02:38:49Z] [INFO ] [scene=mnemonic] [module=step25] 点击助记符 6 按钮 at 1083,429（1044,412 78x34）
+[02:38:52Z] [INFO ] [scene=mnemonic] [module=dialog] 助记符对话框 AX 命中 window-index=0（430 个元素）
+[02:38:52Z] [INFO ] [scene=mnemonic] [module=step25] 选择后对话框仍在，按钮「确定」enabled=none
+[02:38:55Z] [INFO ] [scene=mnemonic] [module=step25] record: file=25-mnemonic-selected-6.png result=ok note=助记符=6 按钮=(1044,412 78x34) 对话框仍在=yes 确定enabled=none size=680802
+[02:38:56Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 26 START ====================
+[02:38:57Z] [INFO ] [scene=mnemonic] [module=dialog] 助记符对话框 AX 命中 window-index=0（430 个元素）
+[02:38:57Z] [INFO ] [scene=mnemonic] [module=step26] 点击「确定」at 1329,643
+[02:39:03Z] [INFO ] [scene=mnemonic] [module=step26] record: file=26-added-notification.png result=ok note=dialog_clicked=1 size=645561 ax=命中通知文案
+[02:39:35Z] [INFO ] [scene=mnemonic] [module=step26] 工具窗口「项目收藏」徽标=2（添加前基线 2）
+[02:39:35Z] [WARN ] [scene=mnemonic] [module=step26] 徽标未变成 3（实际 2），继续由 28 步 XML 断言复核
+[02:39:36Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 27 START ====================
+[02:39:37Z] [WARN ] [scene=mnemonic] [module=clean] 检测到残留模态框，Esc 关闭（第 1 次）
+[02:39:50Z] [INFO ] [scene=mnemonic] [module=step27] record: file=27-editor-gutter-icon-6.png result=ok note=第 12 行行号区应出现 [6] 图标 size=688816
+[02:39:51Z] [INFO ] [scene=mnemonic] [module=step27] gutter 放大区域 x=755 y=365 200x56（L=845 T=129 B=943 line12_y=393）
+[02:39:51Z] [INFO ] [scene=mnemonic] [module=step27b] record: file=27b-mnemonic-gutter-zoom.png result=ok note=放大 x=755 y=365 200x56 → 1260px size=80569
+[02:39:51Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 28 START ====================
+[02:40:05Z] [INFO ] [scene=mnemonic] [module=flush] 设置窗口 window-index=0，「确定」at 1359,835
+[02:40:09Z] [INFO ] [scene=mnemonic] [module=flush] 设置「确定」已触发落盘（第 1 次）
+# 助记收藏 XML 断言（/Users/ao/PhpstormProjects/FavoritesE2E/.idea/favorites.xml）
+# 采集时间(UTC): 2026-12-03T02:40:11Z
+
+component FavoritesBookmarks: 存在  [PASS]
+option mnemonicBookmarks: 存在  [PASS]
+map keys: 6
+entry key=6: 存在  [PASS]
+
+## BookmarkData 选项
+  filePath    = a.php
+  lineNumber  = 11
+  mnemonic    = 6
+  listName    = B
+  type        = LINE
+  id          = 154e76ed-89cc-468f-b204-be54aefd452e
+  description = <缺失>
+  createdTime = 1796265537414
+
+## 断言
+  mnemonic         实际=6                    期望=6        [PASS]
+  filePath         实际=a.php                期望=a.php    [PASS]
+  lineNumber(0基)   实际=11                   期望=11       [PASS]
+  type             实际=LINE                 期望=LINE     [PASS]
+  id 非空            实际=154e76ed-89cc-468f-b204-be54aefd452e 期望=(非空)     [PASS]
+
+## listName（弹窗默认分组，非强断言）
+  listName = B
+
+## 作用域
+  scope = 项目（project 级文件 .idea/favorites.xml，非共享/全局）  [PASS]
+
+## XML 片段
+  <entry key="6">
+            <value>
+              <BookmarkData>
+                <option name="createdTime" value="1796265537414" />
+                <option name="filePath" value="a.php" />
+                <option name="id" value="154e76ed-89cc-468f-b204-be54aefd452e" />
+                <option name="lineNumber" value="11" />
+                <option name="listName" value="B" />
+                <option name="mnemonic" value="6" />
+                <option name="type" value="LINE" />
+              </BookmarkData>
+            </value>
+          </entry>
+        
+
+总体结论: PASS
+[02:40:13Z] [INFO ] [scene=mnemonic] [module=step28] record: file=28-xml-mnemonic.txt result=ok note=key=6 lineNumber=11 filePath=a.php type=LINE scope=项目 listName=B badge=3
+[02:40:13Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 29 START ====================
+[02:40:19Z] [INFO ] [scene=mnemonic] [module=win] Favorites 工具窗口已可见，跳过点击
+[02:40:30Z] [INFO ] [scene=mnemonic] [module=step29] record: file=29-tree-mnemonic-entry.png result=ok note=条目 [6] 12:… at 390,361 68x24 size=690151
+[02:40:30Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 30 START ====================
+[02:40:38Z] [INFO ] [scene=mnemonic] [module=locate] 编辑器文字区 L=845 T=129 R=1620 B=943 点击列 x=1077 目标行=30
+[02:40:41Z] [INFO ] [scene=mnemonic] [module=locate] 第 1 次点击 y=851 → 行 30（目标 30，lh=25.4375）
+[02:40:41Z] [INFO ] [scene=mnemonic] [module=locate] 点击定位成功：第 30 行（x=1077 y=851 lh=25.4375 attempt=1）
+[02:40:46Z] [INFO ] [scene=mnemonic] [module=step30] record: file=30-before-jump-line30.png result=ok note=status=30:31 note=x=1077 y=851 lh=25.4375 attempt=1 size=690268
+[02:40:46Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 31 START ====================
+[02:40:57Z] [INFO ] [scene=mnemonic] [module=step31] 第 12 行行号区基准 y=393（L=845），候选 dx=[50 46 54 42 58 66 74 82]
+[02:40:59Z] [INFO ] [scene=mnemonic] [module=step31] 点击行号区 x=795 y=409（L - 50, dy=16），当前行=30
+[02:41:09Z] [INFO ] [scene=mnemonic] [module=step31] record: file=31-after-gutter-click-jump.png result=ok note=点击行号区图标跳转成功：dx=50 dy=16 at 795,409 status=12:1
+[02:41:09Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 32 START ====================
+[02:41:19Z] [INFO ] [scene=mnemonic] [module=locate] 编辑器文字区 L=845 T=129 R=1620 B=943 点击列 x=1077 目标行=30
+[02:41:22Z] [INFO ] [scene=mnemonic] [module=locate] 第 1 次点击 y=851 → 行 30（目标 30，lh=25.4375）
+[02:41:22Z] [INFO ] [scene=mnemonic] [module=locate] 点击定位成功：第 30 行（x=1077 y=851 lh=25.4375 attempt=1）
+[02:41:37Z] [INFO ] [scene=mnemonic] [module=step32] record: file=32-after-ctrl6-jump.png result=ok note=key=Ctrl+6 status=12:1 命中 最终status=12:1 size=689396
+[02:41:37Z] [INFO ] [scene=mnemonic] [module=run] ==================== STEP 33 START ====================
+[02:41:45Z] [INFO ] [scene=mnemonic] [module=win] Project 工具窗口已可见，跳过点击
+[02:41:48Z] [INFO ] [scene=mnemonic] [module=step33] 双击项目树 b.php at 420,301（390,289 60x24）
+[02:41:54Z] [INFO ] [scene=mnemonic] [module=step33] 已切到 b.php（status=1），截图后发送跳转键
+[02:41:58Z] [INFO ] [scene=mnemonic] [module=step33a] record: file=33a-open-bphp.png result=ok note=b.php 已打开 window_title=FavoritesE2E – b.php size=634746
+[02:42:09Z] [INFO ] [scene=mnemonic] [module=step33] record: file=33-jump-from-other-file.png result=ok note=从 b.php 跳回成功：key=Ctrl+6 status=12:1 命中 window_title=FavoritesE2E – a.php status=12:1 size=686675
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 总结：steps=16 pass=16 fail=0 mnemonic=6 key=Ctrl+6
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 全部步骤结束，steps.tsv:
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 20	20-editor-before.png	ok	window_title=FavoritesE2E – a.php cursor=12:1 windows=[FavoritesE2E – a.php] size=683501
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 21	21-cursor-line12.png	ok	status=12:31 note=x=1077 y=393 lh=25.4375 attempt=1 size=685600
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 22	22-findaction-mnemonic.png	ok	查找操作弹窗已粘贴「添加助记收藏」size=685574
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 23	23-scope-dialog.png	ok	标题=添加到哪个收藏分组? windows=[, FavoritesE2E – a.php] size=720874
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 24	24-mnemonic-dialog.png	ok	标题=选择助记符（项目收藏） 确定enabled=none size=681682
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 25	25-mnemonic-selected-6.png	ok	助记符=6 按钮=(1044,412 78x34) 对话框仍在=yes 确定enabled=none size=680802
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 26	26-added-notification.png	ok	dialog_clicked=1 size=645561 ax=命中通知文案
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 27	27-editor-gutter-icon-6.png	ok	第 12 行行号区应出现 [6] 图标 size=688816
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 27b	27b-mnemonic-gutter-zoom.png	ok	放大 x=755 y=365 200x56 → 1260px size=80569
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 28	28-xml-mnemonic.txt	ok	key=6 lineNumber=11 filePath=a.php type=LINE scope=项目 listName=B badge=3
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 29	29-tree-mnemonic-entry.png	ok	条目 [6] 12:… at 390,361 68x24 size=690151
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 30	30-before-jump-line30.png	ok	status=30:31 note=x=1077 y=851 lh=25.4375 attempt=1 size=690268
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 31	31-after-gutter-click-jump.png	ok	点击行号区图标跳转成功：dx=50 dy=16 at 795,409 status=12:1
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 32	32-after-ctrl6-jump.png	ok	key=Ctrl+6 status=12:1 命中 最终status=12:1 size=689396
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 33a	33a-open-bphp.png	ok	b.php 已打开 window_title=FavoritesE2E – b.php size=634746
+[02:42:18Z] [INFO ] [scene=mnemonic] [module=run] 33	33-jump-from-other-file.png	ok	从 b.php 跳回成功：key=Ctrl+6 status=12:1 命中 window_title=FavoritesE2E – a.php status=12:1 size=686675
+-----------------------------
+end: 2026-12-03T02:42:18Z
+exit_code: 0

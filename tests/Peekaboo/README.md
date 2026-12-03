@@ -545,3 +545,51 @@ bash capture_menus.sh --hide-off --close-terminal
 5. **同一台机器可能有别的会话在做 GUI 自动化**（本轮遇到 `capture_mnemonic.sh` + `mnemonic-scratch1..4`）：
    会抢焦点、挪光标、弹出对话框。脚本每次动作前 `ensure_no_settings`（清设置窗 + 多余窗口），
    并重新取 AX；行号区锚点会因此漂移（实测 800,335 → 800,364 → 800,379，都仍在行号列内）。
+
+### 12.5 「添加助记收藏」完整流程 + 跳转（capture_mnemonic.sh，2026-12-03 新增）
+
+`capture_menus.sh` 只负责「拍界面」，不验证功能。`capture_mnemonic.sh` 把「添加助记收藏」当成一个
+完整功能跑一遍并逐步截图：**添加 → 落盘 → 行号区图标 → 工具窗口条目 → 跳转（回到目标行）**，
+产物是固定文件名的 20~33 一组 PNG + `28-xml-mnemonic.txt`。
+
+```bash
+bash capture_mnemonic.sh                     # 20→33 整轮（约 3~5 分钟）
+bash capture_mnemonic.sh --only 24,25,26     # 单步重试
+bash capture_mnemonic.sh --reset             # 删掉本流程加的助记收藏（复位后整轮可重跑）
+bash capture_mnemonic.sh --close-terminal    # 关掉窗口名含 capture-mnemonic 的 Terminal
+```
+
+产物：`~/favorites-e2e/screenshots/mnemonic-<ts>/{20..33}*.png` + `28-xml-mnemonic.txt` + `steps.tsv`；
+日志/rc/done 为 `~/favorites-e2e/capture-mnemonic-<ts>.*`。
+本轮证据：[`evidence/mnemonic-20261203T023729Z/manifest.md`](evidence/mnemonic-20261203T023729Z/manifest.md)
+（16 步 16 PASS，退出码 0）。
+
+**结论（与「书签跳转」对照）**：
+
+- ✅ **行号区图标单击可跳转**：第 30 行 → 点第 12 行行号区的 `[6]` 图标 (795,409) → 状态栏 `12:1`。
+  与原生书签一致（`BookmarkGutterHelper` 的 `LineMarkerInfo` 点击回调直接 `navigateToBookmark`）。
+- ✅ **`Ctrl+6` 可跳转**：第 30 行 → `Ctrl+6`（AppleScript `key code 22 + control`）→ `12:1`。
+  插件用 `replaceAction` 接管了原生 `GotoBookmark6`（保留原生键位），本轮**两轮都是第一次就命中**，
+  README 11.3 里「合成键位不可靠」的问题在 `Ctrl+6` 上没有复现。插件自带的 `Ctrl+Alt+6` 因此没有用上。
+- ✅ **跨文件跳回**：项目树双击 `sub/b.php` → `Ctrl+6` → 切回 `a.php` 且状态栏 `12:1`。
+- ✅ XML 断言：`entry key=6` / `filePath=a.php` / `lineNumber=11`（0 基）/ `type=LINE` / 项目级
+  `.idea/favorites.xml`（scope=项目）。
+
+**本轮踩到、脚本已处理的坑**：
+
+1. **XML 不是实时落盘**：插件 `saveAll` 只更新内存 `PersistentStateComponent`，`.idea/favorites.xml`
+   要等 IDE **设置对话框点「确定」（saveSettings）或退出**才写。加完 30s 内读 XML 会读不到。
+   脚本第 28 步先 `flush_persistence`（打开设置 → AX 找「确定」→ 坐标点击 → 校验窗口关闭）再断言，
+   flush 后 1~2 秒即可见。
+2. **助记符对话框的「确定」AX `enabled` 读不到**（点 6 前后都是 `enabled=none`）：
+   改用「6 高亮 + 确定由灰变蓝」截图 + 最终 XML 断言，不依赖该字段。
+3. **行高不均匀**（有 inlay hint「1 个用法」）：固定行高估算会在 11/13 行之间来回跳。
+   改成「点两个点读真实行号 → 拟合行高 → 按目标行点击 → 用实际落点重新锚定」，
+   失败退回纯键盘 `Cmd+Home + Down×N`（只移动光标，不写文件；**不要用查找操作兜底**，
+   弹窗失焦时回车会写进正文）。
+4. **作用域弹窗的默认高亮是「B」而不是「收藏」**（本机上次用过的列表）：
+   直接 Enter 会落到 `项目收藏/B`（XML `listName=B`）。不算失败（scope 仍是项目），
+   但强断言不能写死 `listName=收藏`。
+5. **并发干扰**：另一会话同时跑 `capture_menus.sh` 会开/关设置窗并反复发 Esc，
+   把作用域弹窗的 Enter 抢走、把助记符对话框 Esc 掉。脚本每步前检测 `capture-menus` 进程并等待，
+   以及把残留设置窗抬到最前再 Esc；最终整轮是在对方退出后跑完的。
