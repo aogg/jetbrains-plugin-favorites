@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.aogg.favorites</id>
     <name>Favorites</name>
-    <version>1.8.7</version>
+    <version>1.8.8</version>
     <vendor email="aogg@example.com" url="https://github.com/aogg">aogg</vendor>
 
     <description><![CDATA[
@@ -22,11 +22,29 @@
     - 导入原生书签：一键导入 PhpStorm 原生书签（运行时 API + .idea XML 容错解析，自动去重与增量合并）
     - 原生书签快捷键接管：F11/Ctrl+F11/Shift+F11/Alt+2/Ctrl+0-9 与 Ctrl+点击行号区/图标区手势始终由本插件接管
       （键盘快捷键与 Ctrl+点击手势固定为当前项目收藏、不弹选择；菜单/工具栏入口弹「作用域+列表」选择）；
-      可在设置中隐藏原生书签界面（工具窗口与残余原生动作）
+      可在设置中隐藏原生书签界面（工具窗口、项目视图/标签页/编辑菜单的原生「书签」菜单组与残余原生动作）
     - 规则匹配：树新增「规则匹配」根节点，支持正则（项目内路径匹配）、SQL（执行查询可选路径列跳转）、SSH（远程执行命令按行展示）三类规则，规则随项目保存在 .idea/favorites.rules.xml
     ]]></description>
 
     <change-notes><![CDATA[
+    1.8.8 - 修复「隐藏原生书签界面」在 PhpStorm 2026.3 失效（原生「书签 ▸」组仍出现在右键菜单）
+    - 根因（真机 idea.log 实测）：263 平台动作渲染改走 `AnActionEvent.updateSession`，菜单构建时先把每个
+      动作/组的 presentation 重置为可见，再只对「自定义了 update()」的动作调用 update()；XML 注册的
+      `DefaultActionGroup` 没有自定义 update，于是 1.8.7 之前靠 `templatePresentation.isVisible=false`
+      的隐藏完全失效（平台还会打 `Template presentations must not be used directly`），
+      同时旧的「结构清扫」用 `getChildren(null)` 也被平台判为非法调用并刷错误日志
+    - 改用「包装组 / 包装动作」机制：把原生书签菜单组（`popup@ExpandableBookmarkContextMenu` /
+      `EditBookmarksGroup` / `Bookmarks`）通过 `ActionManager.replaceAction` 替换成本插件的包装组，
+      包装组在自己的 `update()` 里按开关实时决定可见性，子项全部委托原生组；
+      行号区（`EditorGutterPopupMenu`）的原生书签组是内联组、里面就是接管的「添加收藏 F3」「添加助记收藏 ⇧F3」，
+      不能整组隐藏，改为只把组内原生残项动作（AddAnotherBookmark / EditBookmark / DeleteMnemonicFromBookmark /
+      ShowTypeBookmarks）替换成包装动作逐个隐藏
+    - 隐藏 = 开：项目视图右键、编辑器标签页右键、编辑菜单里的原生「书签 ▸」组整组消失（原生残项不再露出），
+      行号区接管项「添加收藏 F3」「添加助记收藏 ⇧F3」与插件「收藏 ▸」组完全不受影响
+    - 隐藏 = 关：原生「书签 ▸」组与原生项立即恢复可见、可用（与「收藏（Favorites） ▸」同屏），
+      往返切换开关幂等（包装组只安装一次，可见性按设置实时计算，无需重启）
+    - 移除 `templatePresentation` 隐藏与 `getChildren(null)` 结构清扫，消除平台告警/错误日志
+
     1.8.6 - 收藏列表/分组支持拖动排序（项目收藏 / 共享收藏 / 全局收藏三作用域）
     - 收藏工具窗口树里，列表/分组节点（项目收藏、自己集合的共享收藏、全局收藏）可直接拖动调整**同级先后顺序**：
       拖到某兄弟节点上半区=插到它之前，下半区=插到它之后/末尾；排序结果走既有存储落盘，
@@ -187,7 +205,7 @@
     - 右键「收藏」子菜单整组按上下文显隐：组挂自定义 class，无编辑器且无选中文件的上下文
       （如项目视图空白处右键）整组隐藏，不再渲染灰色空二级菜单（幽灵项）；有文件选中/编辑器
       上下文时组可用，「收藏文件夹/收藏文件」「添加收藏」「添加助记收藏」正常加收藏；
-      组图标换为收藏工具窗口语义图标（AllIcons.Toolwindows.ToolWindowFavorites）
+      组图标换为收藏语义图标（AllIcons.Gutter.Bookmark；2026.3 起 ToolWindowFavorites 已移除）
     - 收藏文件夹显示修复：文件夹收藏在收藏列表中从它自己开始显示（顶层锚定，不再生成上级
       目录链）；与文件/行收藏链路中的目录节点同路径时复用该节点做收藏标记；文件/行收藏保持
       「上级文件夹树」行为不变；同一分组只有文件夹收藏时顶层就是这些文件夹本身
@@ -384,7 +402,7 @@
     ]]></change-notes>
 
     <!-- 兼容的IDE版本 -->
-    <idea-version since-build="233" until-build="262.*"/>
+    <idea-version since-build="233" until-build="263.*"/>
 
     <!-- 依赖 -->
     <depends>com.intellij.modules.platform</depends>
@@ -398,8 +416,15 @@
         <!-- 通知组（BALLOON）：导入完成通知与首次引导 -->
         <notificationGroup id="Favorites.Notifications" displayType="BALLOON"/>
 
-        <!-- 动作管理器初始化时无条件接管原生书签动作（快捷键始终由本插件接管，添加固定当前项目收藏）；
-             "隐藏原生书签界面"开关只控制残余原生动作/动作组与原生 Bookmarks 工具窗口的可见性 -->
+        <!-- 动作管理器初始化时：
+             1) 无条件接管原生书签动作（快捷键始终由本插件接管，添加固定当前项目收藏）；
+             2) 无条件把原生书签菜单组（popup@ExpandableBookmarkContextMenu / EditBookmarksGroup / Bookmarks）
+                替换成 1.8.8 的包装组 NativeBookmarkVisibilityGroup，并把行号区内联组里的原生残项动作
+                替换成包装动作 NativeBookmarkVisibilityAction（不能整组隐藏，否则会带走接管的两个行号区入口），
+                由包装组在自己的 update() 里按「隐藏原生书签界面」开关实时决定可见性
+                （263 平台菜单渲染会重置 presentation，改 templatePresentation.isVisible 已无效）。
+             "隐藏原生书签界面"开关只控制这些原生菜单组与原生 Bookmarks 工具窗口的可见性 -->
+
         <actionConfigurationCustomizer implementation="com.aogg.favorites.nativebookmarks.NativeBookmarkActionCustomizer"/>
 
         <!-- 工具窗口（贴近 PhpStorm Bookmarks 习惯，停靠在左侧） -->
@@ -422,12 +447,13 @@
              class=FavoritesActionGroup 按上下文控制整组显隐（无编辑器且无选中文件时整组隐藏，不留灰色幽灵项）；
              组标题文案由 FavoritesActionTexts 按「隐藏原生书签界面」开关动态加后缀（1.8.0），
              XML 里只写 base 文案「收藏」；
-             图标用收藏工具窗口语义图标（2023.3 存在 AllIcons.Toolwindows.ToolWindowFavorites）。
+             图标用收藏语义图标 AllIcons.Gutter.Bookmark（跨 233~263 稳定；2026.3 已移除
+             AllIcons.Toolwindows.ToolWindowFavorites，继续引用会让平台每次解析图标都报 SEVERE）。
              1.8.5 起组内只剩「添加收藏」「添加助记收藏」两项：原「收藏文件夹/收藏文件」直捷动作
              （Favorites.AddFavorite）与「添加收藏」完全等价，已删除；收藏文件/文件夹请用「添加收藏」 -->
         <group id="Favorites.Group" class="com.aogg.favorites.action.FavoritesActionGroup"
                text="收藏" description="Favorites 收藏菜单"
-               icon="AllIcons.Toolwindows.ToolWindowFavorites" popup="true">
+               icon="AllIcons.Gutter.Bookmark" popup="true">
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
             <add-to-group group-id="EditorTabPopupMenu" anchor="last"/>
             <!-- 导航栏（文件路径导航条，平台 LangActions.xml 自带 NavbarPopupMenu 组）右键；

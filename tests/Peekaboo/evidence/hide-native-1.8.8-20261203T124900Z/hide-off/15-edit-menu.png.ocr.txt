@@ -1,0 +1,144 @@
+PhpStorm
+文件
+WorkBuddy 5.11.3
+① 新建任务
+② 助理 BETA
+专家•技能•连接器
+定时任务
+叩 资料库
+•项目（BETA
+26 发现
+最近
+确认能否读取 fast-inpu
+继续
+开发暴力猴插件控制xde
+配置代理和暴力猴插件力
+查看更多（47）
+分组
+C fast-input-flutter
+总结历史对话与项目
+确认能否读取 fast-
+继续
+排查网络连接问题
+编辑
+视图
+导航
+代码
+撤消
+重做
+剪切
+复制
+复制路径/引用..
+粘贴
+删除
+在所选内容中搜索
+查找
+查找用法
+列选择模式
+全选
+在所选行的末尾添加文本光标
+扩展选区
+收缩选区
+切换大小写
+连接行
+复制行
+填充段落
+对行排序
+反转行
+转置
+缩进选区
+取消缩进行或选区
+转换缩进
+宏
+书签
+表情和符号
+编码 XML/HTML 特殊字符
+作为表编辑...
+6天前
+^我空格键
+macOS 辅助功能授权失 11月26日
+查看更多（15）
+c8 fast-input
+⑨
+询问是否使用云电脑
+P9
+手机自带暖手功能
+0 FavoritesE2E > php a.php
+壐构
+运行
+狀z
+仚我Z
+上具
+VCS
+窗口
+帮助
+版本控制
+我X
+排序：
+國
+^ E
+公我8
+HA
+公G
+TA
+公我U
+公J
+我D
+页目（右键配置共享项目）
+10条）
+按添加顺序
+© AService
+当前文件v
+D
+0
+十 Install an Agent
+◎
+Q
+Q90•12月3日周四 20:46
+A5入
+自
+php a.php x
+php b.php
+1个用法
+class AService
+12
+13
+14
+20
+22
+30
+32
+1个用法
+public function hello（string $name）： string
+"hello
+•$name；
+1个用法
+public function sum（array $items）： int
+$total = 0；
+foreach
+（$items as $item）｛
+$total += $item：
+return $total；
+无用法
+public function map（array $items）： array
+$out = ［］：
+foreach
+（$items as
+$K => $v）｛
+$out［$k］ = $v * 2；
+return
+Sout；
+无用法
+public function filter（array $items）： array
+return array_filter（$items, function
+（$v）
+return $v > 0；
+无法更新插件
+香然确定 Favoiteg的安装來派，请造择其茶源以模收
+选择从何处获取更新
+PHP:82
+12:1
+LF
+UTF-8
+艮4个空格
+oi

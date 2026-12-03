@@ -1,0 +1,10 @@
+H0	09a-settings-hide-on.png	ok	AX=1 xml=1 已是目标状态，未切换 size=733616
+H1	09b-settings-hide-off.png	ok	应用后 AX=0 xml=0 size=734708
+11	11-gutter-menu-hide-off.png	ok	anchor=800,342 size=716910 attempts=1 menu=yes ocr=no书签
+11b	11b-gutter-submenu-hide-off.png	skip	未配置 HOVER_GUTTER_OFF（行号区菜单没有需要展开的子菜单）
+12	12-project-view-menu-hide-off.png	ok	anchor=380,217 size=765697 attempts=1 menu=yes ocr=has书签
+12b	12b-project-view-favorites-submenu-hide-off.png	ok	hover=496,994 size=765642
+13	13-tab-menu-hide-off.png	ok	anchor=812,108 size=733804 attempts=1 menu=yes ocr=has书签
+13b	13b-tab-favorites-submenu-hide-off.png	ok	hover=870,668 size=733843
+15	15-edit-menu.png	ok	size=756698 ocr=has书签
+H2	14-settings-restored-on.png	ok	应用后 AX=1 xml=1 size=716015

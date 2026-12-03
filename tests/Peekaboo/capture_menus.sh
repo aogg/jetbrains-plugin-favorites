@@ -38,13 +38,17 @@
 #   04 项目视图右键(+04b 子菜单)  05 底部导航栏右键    06 收藏树节点右键
 #   07 添加收藏「作用域+分组」弹窗  08 添加助记收藏「选择助记符」弹窗
 #   09 设置 → 工具 → Favorites     10 工具窗口整体
+#   15 主菜单「编辑」（2026-12-03 新增：检验编辑菜单里的原生「书签」组是否按开关隐藏/恢复）
 #
 # hide-off 模式额外步骤（--hide-off）：
 #   H0 归一成勾选(截 09a)  H1 关掉「隐藏原生书签界面」(截 09b)  11 行号区右键(+11b 子菜单)
-#   12 项目视图右键(+12b 收藏子菜单)  13 标签页右键(+13b 收藏子菜单)  H2 恢复勾选(截 14)
+#   12 项目视图右键(+12b 收藏子菜单)  13 标签页右键(+13b 收藏子菜单)  15 主菜单「编辑」
+#   H2 恢复勾选(截 14)
 #
 # 注意：
 #   - 每个动作后先截图再 Esc 关闭菜单（Esc 两次），保证截图里菜单/弹窗还在画面上；
+#   - 菜单项文字不进 AX 树，02/03/04/11/12/13/15 会额外跑 macOS Vision OCR，把截图文字落到
+#     <png>.ocr.txt，并在 steps.tsv 里记 ocr=has书签 / ocr=no书签（判「书签」组出现/消失的机读证据）；
 #   - 截图前后各抓一张用于「画面是否真的变了」的粗校验（菜单没弹出来时两张会一模一样）；
 #   - 步骤间会确认没有残留模态框，避免动作打进错误窗口；
 #   - 全程不改产品代码、不真的添加收藏（弹窗截完 Esc 取消）。
@@ -123,7 +127,7 @@ FB_FAV_BTN="278,186"
 #   标签页菜单锚点 (812,108) → 「收藏 >」行在 (870,668) → 偏移 58,560
 #   项目视图菜单锚点 (380,193) → 「收藏 >」行在 (496,970) → 偏移 116,777
 HOVER_TAB="${PK_HOVER_TAB:-58,560}"     # 编辑器标签页右键菜单里「收藏 >」（相对标签锚点）
-HOVER_PROJ="${PK_HOVER_PROJ:-116,777}"  # 项目视图右键菜单里「收藏 >」（相对文件节点锚点）
+HOVER_PROJ="${PK_HOVER_PROJ:-116,766}"  # 项目视图右键菜单里「收藏 >」（相对文件节点锚点；1.8.8 起原生书签组被隐藏，整列上移一行）
 
 # --hide-off 模式专用 hover 偏移（2026-12-03 实测：关闭隐藏后菜单项数量与隐藏=开 时一致，
 # 差别只在文案多「（Favorites）」后缀，所以「收藏（Favorites） >」的行位置与默认值相同）
@@ -131,13 +135,13 @@ HOVER_PROJ="${PK_HOVER_PROJ:-116,777}"  # 项目视图右键菜单里「收藏 >
 #   标签页锚点 (812,108) → 「收藏（Favorites） >」行在 (870,667) → 偏移 58,560
 #   项目视图锚点 (380,193) → 「收藏（Favorites） >」行在 (496,968) → 偏移 116,775
 HOVER_GUTTER_OFF="${PK_HOVER_GUTTER:-}"                     # 行号区：无子菜单，留空
-HOVER_TAB_OFF="${PK_HOVER_TAB_OFF:-$HOVER_TAB}"             # 标签页 → 「收藏（Favorites） >」
-HOVER_PROJ_OFF="${PK_HOVER_PROJ_OFF:-$HOVER_PROJ}"          # 项目视图 → 「收藏（Favorites） >」
+HOVER_TAB_OFF="${PK_HOVER_TAB_OFF:-58,560}"                # 关闭隐藏时菜单多一行原生「书签」组，收藏回到原位置
+HOVER_PROJ_OFF="${PK_HOVER_PROJ_OFF:-116,777}"             # 关闭隐藏时菜单多一行原生「书签」组，收藏回到原位置
 
 if [ "$HIDEOFF" -eq 1 ]; then
-    EXEC_ORDER="H0 H1 11 12 13 H2"
+    EXEC_ORDER="H0 H1 11 12 13 15 H2"
 else
-    EXEC_ORDER="01 02 03 05 06 10 04 07 08 09"
+    EXEC_ORDER="01 02 03 05 06 10 04 07 08 09 15"
 fi
 
 # ////////////////  路径与常量  end  //////////////////
@@ -249,6 +253,10 @@ lc_at() { pk_click_at "$1" "$2" >/dev/null 2>&1; }
 
 # 鼠标移到坐标（hover 展开子菜单；peekaboo move 不按任何键，安全）
 hover_at() {
+    # 两段移动：先到目标左侧再进目标，Swing 菜单才会收到足够 mouseMoved 事件展开子菜单
+    # （单次 warp 到目标点时实测经常只移动光标、子菜单不弹出，2026-12-03 修）
+    pk_exec move --at "$(($1 - 40)),$2" --foreground --json >/dev/null 2>&1 || true
+    sleep_s 0.25
     pk_exec move --at "$1,$2" --foreground --json >/dev/null 2>&1
 }
 
@@ -733,6 +741,34 @@ ensure_project_window() {
     sleep_s 1.0
 }
 
+# ////////////////  OCR（Vision）：把截图里的文字提出来 start  //////////////////
+# 为什么需要：macOS 的右键菜单是独立 NSMenu 窗口，菜单项文字不进 peekaboo/AX 树（见 README 12.2），
+# 所以「菜单里到底有没有出现『书签』组」只能靠截图；用 Vision OCR 把截图文字落盘，判定就有可机读的文本证据。
+# 输出：<png>.ocr.txt（每行一段识别文本）；ocr_verdict 打印 "ocr=has书签"/"ocr=no书签"/"ocr=unavailable"。
+ocr_text() {
+    local png="$1"
+    local bin="$TMP/favorites-ocr"
+    if [ ! -x "$bin" ]; then
+        xcrun swiftc -O "$SCRIPT_DIR/lib/ocr.swift" -o "$bin" >/dev/null 2>&1 || return 1
+    fi
+    "$bin" "$png" 2>/dev/null
+}
+
+ocr_verdict() {
+    local png="$1" txt
+    if ! txt="$(ocr_text "$png")"; then
+        echo "ocr=unavailable"
+        return 0
+    fi
+    printf '%s\n' "$txt" > "$png.ocr.txt"
+    if printf '%s' "$txt" | grep -q '书签'; then
+        echo "ocr=has书签"
+    else
+        echo "ocr=no书签"
+    fi
+}
+# ////////////////  OCR end  ///////////////////////////////////////////////////
+
 # 关闭菜单/弹窗：Esc 两次（一级菜单 + 可能的子菜单）
 menu_close() {
     os_press_esc
@@ -827,6 +863,7 @@ step_02() {
     snap "$png" || { record 02 "$(basename "$png")" fail "screencapture 失败"; menu_close; return 1; }
     local note="anchor=$px,$py size=$(file_size "$png")"
     snap_changed "$TMP/before-02.png" "$png" && note="$note changed=yes" || note="$note changed=NO"
+    note="$note $(ocr_verdict "$png")"
     menu_close
     record 02 "$(basename "$png")" ok "$note"
 }
@@ -854,6 +891,7 @@ step_03() {
     snap "$png" || { record 03 "$(basename "$png")" fail "screencapture 失败"; menu_close; return 1; }
     local note="anchor=$px,$py size=$(file_size "$png")"
     snap_changed "$TMP/before-03.png" "$png" && note="$note changed=yes" || note="$note changed=NO"
+    note="$note $(ocr_verdict "$png")"
     record 03 "$(basename "$png")" ok "$note"
 
     # 03b：hover「收藏 >」展开子菜单再截一张
@@ -895,6 +933,7 @@ step_04() {
     snap "$png" || { record 04 "$(basename "$png")" fail "screencapture 失败"; menu_close; return 1; }
     local note="anchor=$px,$py size=$(file_size "$png")"
     snap_changed "$TMP/before-04.png" "$png" && note="$note changed=yes" || note="$note changed=NO"
+    note="$note $(ocr_verdict "$png")"
     record 04 "$(basename "$png")" ok "$note"
 
     local hpt
@@ -1279,7 +1318,7 @@ step_11() {
     fi
     minfo step11 "gutter anchor=$px,$py (editor box=${bx:-?},${by:-?} ${bw:-?}x${bh:-?})"
     if menu_capture 11 "$png" "$px" "$py"; then
-        record 11 "$(basename "$png")" ok "$MENU_NOTE"
+        record 11 "$(basename "$png")" ok "$MENU_NOTE $(ocr_verdict "$png")"
     else
         record 11 "$(basename "$png")" fail "$MENU_NOTE"
         menu_close
@@ -1320,7 +1359,7 @@ step_12() {
     else px="${FB_PROJTREE%,*}"; py="${FB_PROJTREE#*,}"; fi
     minfo step12 "project-view anchor=$px,$py"
     if menu_capture 12 "$png" "$px" "$py"; then
-        record 12 "$(basename "$png")" ok "$MENU_NOTE"
+        record 12 "$(basename "$png")" ok "$MENU_NOTE $(ocr_verdict "$png")"
     else
         record 12 "$(basename "$png")" fail "$MENU_NOTE"
         menu_close
@@ -1361,7 +1400,7 @@ step_13() {
     else px="${FB_TAB%,*}"; py="${FB_TAB#*,}"; fi
     minfo step13 "tab anchor=$px,$py"
     if menu_capture 13 "$png" "$px" "$py"; then
-        record 13 "$(basename "$png")" ok "$MENU_NOTE"
+        record 13 "$(basename "$png")" ok "$MENU_NOTE $(ocr_verdict "$png")"
     else
         record 13 "$(basename "$png")" fail "$MENU_NOTE"
         menu_close
@@ -1394,6 +1433,36 @@ step_H2() {
     fi
     merr H2 "恢复勾选失败：设置可能仍停在「关闭」，必须人工确认！"
     return 1
+}
+
+# 15 主菜单「编辑」菜单（检验 EditBookmarksGroup 是否按开关隐藏/恢复）
+#   - 隐藏=开：编辑菜单里不应出现「书签」子菜单（组内 添加书签/编辑书签/切换书签/上一个/下一个/显示书签列表 一并不可见）
+#   - 隐藏=关：应出现原生「书签 ▸」
+# 说明：主菜单项文字同样不进 AX 树，用截图 + OCR 判定；菜单栏文案中文「编辑」，英文环境回退 "Edit"。
+step_15() {
+    local png="$OUT_DIR/15-edit-menu.png"
+    ensure_clean
+    ensure_no_settings
+    os_activate_ide >/dev/null 2>&1 || true
+    local clicked=0
+    if os_applescript "tell application \"System Events\" to tell process \"phpstorm\" to click menu bar item \"编辑\" of menu bar 1" >/dev/null 2>&1; then
+        clicked=1
+    elif os_applescript "tell application \"System Events\" to tell process \"phpstorm\" to click menu bar item \"Edit\" of menu bar 1" >/dev/null 2>&1; then
+        clicked=1
+    fi
+    if [ "$clicked" -ne 1 ]; then
+        record 15 "$(basename "$png")" fail "点不开菜单栏「编辑」"
+        return 1
+    fi
+    sleep_s "$SNAP_DELAY"
+    if ! snap "$png"; then
+        record 15 "$(basename "$png")" fail "screencapture 失败"
+        menu_close
+        return 1
+    fi
+    local note="size=$(file_size "$png") $(ocr_verdict "$png")"
+    menu_close
+    record 15 "$(basename "$png")" ok "$note"
 }
 
 # ////////////////  hide-off 模式步骤  end  //////////////////

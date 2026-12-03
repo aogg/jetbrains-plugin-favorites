@@ -1,0 +1,145 @@
+PhpStorm
+文件
+编辑
+视图
+WorkBuddy 5.11.3
+发现应用
+① 新建任务
+② 助理 BETA
+专家•技能•连接器
+定时任务
+叩 资料库
+•项目（BETA
+26 发现
+最近
+继续
+确认能否读取 fast-input 项E8小时前
+8小时前
+开发暴力猴插件控制xdebug六1小时前
+配置代理和暴力猴插件加载肚22小时前
+查看更多（47）
+分组
+C fast-input-flutter
+总结历史对话与项目功能
+6小时前
+确认能否读取 fast-input
+8小时前
+继续
+8小时前
+排查网络连接问题
+6天前
+macOS 辅助功能授权失 11月26日
+查看更多（15）
+C8 fast-input
+询问是否使用云电脑
+手机自带暖手功能
+导航
+代码
+壐构
+运行
+上具
+VCS
+窗口
+帮助
+FavoritesE2E v
+版本控制
+C
+项目～
+< 口 FavoritesE2E ~/PhpstormProjects/FavoritesE2E
+口sub
+新建
+Pua
+phpc
+＞凸外部
+弓临时
+8 剪切
+回 复制
+复制路径/用.
+自 粘贴
+添加到智能体上下文
+查找用法
+检查代码...
+重命名..
+重构
+三 重新设置代码格式
+优化 import
+删除.
+重写文件类型
+添加到忽略列表...
+运行
+0 调试
+更多运行/调试
+在右侧拆分部分打开
+打开位置
+本地历史记录
+修复文件上的 IDE
+• 从磁盘重新加载
+⑨
+比较对象..
+p9
+0 FavoritesE2E >
+将文件标记为
+面 图表
+收藏
+9EX
+gEC
+HEV
+F7
+公F6
+T31
+^10
+今仁
+HED
+当前文件v
+D
+0
+十 Install an Agent
+◎
+Q
+Q90•12月3日周四 20:48
+A5入
+自
+php a.php x
+php b.php
+1个用法
+class AService
+10
+12
+13
+14
+15
+20
+21
+22
+30
+32
+1个用法
+public function hello（string $name）： string
+"hello
+•$name；
+1个用法
+public function sum（array $items）： int
+$total = 0；
+foreach
+（$items as $item） ｛
+$total += $item：
+return $total；
+无用法
+public function map（array $items）： array
+$out = ［］：
+foreach
+（$items as
+$k => $v）｛
+$out［$k］ = $v * 2；
+return Sout；
+无用法
+public function filter（array $items）： array
+return array_filter（$items, function
+（$v）｛
+return $v > 0；
+oi
+PHP:8.2
+12:1
+LF
+UTF-8
+艮 4个空格

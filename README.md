@@ -127,8 +127,9 @@
 
 ### 隐藏 PhpStorm 原生书签界面
 
-- **开关语义（1.4.x 收窄）**：只控制原生书签**界面显隐**——隐藏 `ToggleBookmark0-9`/`ToggleBookmarkA-Z`/`ShowTypeBookmarks` 等残余原生动作、原生 `Bookmarks` 动作组、项目视图/标签页右键的「书签」弹出组与行号区右键的平铺书签组（1.6.1 起）以及原生 `Bookmarks` 工具窗口（含"被显示就再藏"的兜底监听）；**不影响快捷键/手势归属**（始终由本插件接管，见上表）
-- **默认开启**；`Settings → Tools → Favorites` 取消勾选"隐藏 PhpStorm 原生书签界面"并 Apply —— 残余原生动作、动作组与工具窗口立即恢复显示
+- **开关语义（1.4.x 收窄）**：只控制原生书签**界面显隐**——隐藏项目视图/编辑器标签页右键的原生「书签 ▸」组、编辑菜单里的原生「书签」组、行号区/编辑菜单的平铺书签组、残余原生动作（`ToggleBookmark0-9/A-Z`、`ShowTypeBookmarks`，随所在组一并隐藏）以及原生 `Bookmarks` 工具窗口（含"被显示就再藏"的兜底监听）；**不影响快捷键/手势归属**（始终由本插件接管，见上表）
+- **默认开启**；`Settings → Tools → Favorites` 取消勾选"隐藏 PhpStorm 原生书签界面"并 Apply —— 原生「书签 ▸」组与原生项、工具窗口立即恢复显示（与「收藏（Favorites） ▸」同屏）
+- **实现机制（1.8.8 重写）**：不再改原生组的 `templatePresentation.isVisible`（263 平台菜单渲染走 `AnActionEvent.updateSession`，会在每次菜单打开时重置 presentation，改 template 已被平台明确禁止且实测无效），而是用 `ActionManager.replaceAction` 把原生书签菜单组替换成插件自己的**包装组** `NativeBookmarkVisibilityGroup`——包装组实现自己的 `update()`，按设置实时决定整组可见性，子项全部委托原生组，因此关闭开关时原生项照旧可用；包装组只安装一次，开关往返切换幂等、无需重启。行号区（`EditorGutterPopupMenu`）的原生书签组是**内联组**、里面就是接管的「添加收藏 F3」「添加助记收藏 ⇧F3」，整组不能隐藏，改为只包装组内原生残项动作（添加书签 / 编辑书签 / 删除助记符 / 按助记符显示）逐个隐藏
 - 隐藏为尽力而为：任何一步失败仅记录日志，不影响插件其它功能
 
 #### 隐藏 / 不隐藏 原生书签界面：显示对照表（1.8.0）
@@ -140,12 +141,13 @@
 | 位置 / 场景 | 隐藏原生书签界面 = ☑ 开（默认） | 隐藏原生书签界面 = ☐ 关 |
 |---|---|---|
 | **编辑器正文右键**（`EditorPopupMenu`） | 只有一级项「添加收藏」「添加助记收藏」（原生 `F11`/`Ctrl+F11` 的接管项）；**无「收藏 >」二级菜单**（1.8.0 起移除；原生书签在正文右键本就没有动作组） | 同上，但显示为「添加收藏（Favorites）」「添加助记收藏（Favorites）」；仍无「收藏 >」二级菜单 |
-| **行号区右键**（`EditorGutterPopupMenu`） | 一级项「添加收藏」「添加助记收藏」；**无「收藏 >」二级菜单**（1.8.0 起移除）；原生平铺书签组 `popup@BookmarkContextMenu`（添加书签/编辑书签/切换书签/删除助记符/按助记符切换）被隐藏 | 一级项变为「添加收藏（Favorites）」「添加助记收藏（Favorites）」；原生平铺「书签」组同时出现（原生项用原名） |
+| **行号区右键**（`EditorGutterPopupMenu`） | 一级项「添加收藏」「添加助记收藏」；**无「收藏 >」二级菜单**（1.8.0 起移除）；同一内联组里的原生残项（添加书签/编辑书签/删除助记符/按助记符显示）被逐项隐藏（1.8.8 起不再整组隐藏，避免带走接管的两个一级项） | 一级项变为「添加收藏（Favorites）」「添加助记收藏（Favorites）」；原生平铺「书签」组同时出现（原生项用原名） |
 | **项目视图右键**（`ProjectViewPopupMenu`） | 「收藏 >」子菜单（添加收藏、添加助记收藏，均短名）+ 一级接管项；原生「书签」弹出组 `popup@ExpandableBookmarkContextMenu` 被隐藏 | 「收藏（Favorites） >」子菜单（两项文案均带后缀）+ 原生「书签」弹出组（添加书签/编辑书签/切换书签）同屏 |
 | **编辑器标签页右键**（`EditorTabPopupMenu`） | 同项目视图：保留「收藏 >」子菜单 + 一级接管项；原生「书签」弹出组被隐藏 | 同项目视图：「收藏（Favorites） >」+ 原生「书签」弹出组同屏 |
 | **导航栏右键**（`NavbarPopupMenu`，文件路径导航条） | 「收藏 >」子菜单（两项短名）；原生导航栏本就没有书签组 | 「收藏（Favorites） >」子菜单（两项带后缀） |
 | **查找操作**（`Ctrl+Shift+A`） | 插件动作短名：添加收藏 / 添加助记收藏 / 跳转到收藏 [X] / 显示收藏列表 / 显示/隐藏收藏工具窗口 / 导入原生书签；被接管的原生 id（`ToggleBookmark`、`ToggleBookmarkWithMnemonic`、`ShowBookmarks`、`ActivateBookmarksToolWindow`、`GotoBookmark0-9/A-Z`）显示为对应的插件短名；残余原生 `ToggleBookmark0-9/A-Z`、`ShowTypeBookmarks` 不出现（已隐藏） | 插件项与全部接管项显示为「…（Favorites）」；残余原生动作恢复为原生名（如「切换书签 0」）并可搜索 |
-| **主菜单** | 无书签菜单项：PhpStorm 2023.3 的原生 `Bookmarks` 动作组未挂任何菜单（本次已在 `lib/app-client.jar!idea/LangActions.xml` 核实），插件本身也无主菜单入口（插件仍 best-effort 隐藏该组，防御第三方主题/插件挂载） | 同上（无书签菜单项） |
+| **编辑菜单**（`EditMenu`） | 2026.3 的原生「书签」组 `EditBookmarksGroup` 整组隐藏（组内 `popup@BookmarkContextMenu`、上一个/下一个书签、显示书签列表、按助记符显示等一并不可见） | 原生「书签 ▸」组与原生项恢复可见、可用 |
+| **主菜单其它位置** | 无书签菜单项：PhpStorm 2023.3 的原生 `Bookmarks` 动作组未挂任何菜单（本次已在 `lib/app-client.jar!idea/LangActions.xml` 核实），插件本身也无主菜单入口（插件仍 best-effort 隐藏该组，防御第三方主题/插件挂载） | 同上（无书签菜单项） |
 | **快捷键** | `F11`=添加收藏、`Ctrl+F11`=添加助记收藏、`Shift+F11`=显示收藏列表、`Alt+2`=收藏工具窗口、`Ctrl+0-9`=跳转助记符收藏、`Ctrl+Alt+0-9/A-Z`=插件自带跳转；原生 `Ctrl+Shift+0-9`（`ToggleBookmark0-9`）、`Ctrl+Shift+F11`（`ShowTypeBookmarks`）因动作隐藏而不可用 | 上述插件键位归属**完全不变**（接管与开关无关）；另外原生 `Ctrl+Shift+0-9`、`Ctrl+Shift+F11` 恢复原生「按助记符切换/弹出」行为 |
 | **行号区图标（gutter）** | 匿名收藏 = 原生书签图标；助记符收藏 = 「书签 + 字符」复合图标（1.8.0，0-9/A-Z 各自可见）；点击图标跳转到收藏行，tooltip 列出同一行全部收藏并提示「点击图标跳转」 | 同上：插件 gutter 图标与点击跳转不受该开关影响（原生自己的书签 gutter 图标可能与插件图标同时出现） |
 
@@ -347,6 +349,28 @@
 - 顺带加固：`BookmarkGutterHelper` 实现 `DumbAware`——平台 `LineMarkersPass.getMarkerProviders()` 会用 `DumbService.filterByDumbAwareness` 过滤掉非 DumbAware 的 provider，索引进行中（大项目刚打开/刚装完）图标不显示；本插件图标只依赖内存里的收藏数据，dumb 模式下查询安全
 - 全语言注册核实（2023.3 平台源码）：`codeInsight.lineMarkerProvider` 是 `LanguageExtensionPoint` 扩展点，`Language.ANY = new Language("")`（ID 即空串），`LineMarkersPass.getMarkerProviders()` → `LineMarkerProviders.allForLanguageOrAny(language)` 对任何真实语言都会拼上「ANY（空 key）」注册的 provider——因此 plugin.xml 现有 `language=""` 就是「所有语言（含 PHP）」的正确写法，无需修改；据此在 `PluginXmlStructureTest` 固化「language 必须为空串」回归守卫，并新增 `BookmarkGutterAnchorsTest` 纯函数单测（行首叶子/缩进行/零长叶子/唯一性等边界）
 - 弹窗右键管理分组（新功能）：`ScopeGroupChooserPopup` 重构为 `ScopeGroupChooserController` 持有弹窗与树——右键先选中被点节点（标准树行为），再按节点类型弹上下文菜单（`JBPopupFactory.createActionGroupPopup` 在光标处显示）：右键【作用域根节点】或【默认列表「收藏」】→「新建列表」（该作用域新建顶级列表）；右键【分组节点】→「新建子分组」（该分组下）、「重命名列表」、「删除列表」（级联删除全部后代子分组，确认框说明组内收藏并入默认列表「收藏」不丢数据）；菜单项与文案完全对齐收藏工具窗口 `BookmarksTree` 的分组 CRUD（输入框 `Messages.showInputDialog` + `InputValidator` 名称唯一性校验一致，共享作用域只写自己集合）。操作完成后弹窗不关闭：原地重建弹窗树（组件与监听器复用，按「作用域/分组名」稳定 key 尽量保留展开状态），自动选中新建/重命名后的分组并滚动到位，直接 Enter 即可确认；删除分组会同步刷新背后的收藏工具窗口（收藏并入默认列表走 `BookmarkRefreshHelper` 全量刷新，新建/重命名只刷工具窗口树）；右键操作不改变「记住上次选择」（`lastGroupPerScope` 仍只在确认选择时更新）
+
+### ✅ v1.8.8：原生书签菜单组隐藏修复（PhpStorm 2026.3）
+
+- 用户实测 bug：设置 → 工具 → Favorites 里「隐藏 PhpStorm 原生书签界面」= 勾选（默认）时，
+  项目视图右键仍出现原生「书签 ▸」组，展开只有一项「添加收藏 F3」（本插件接管 `ToggleBookmark` 后的委托项）
+- 根因（gs-mac 真机 `idea.log` 证据）：平台 263 的动作渲染改走 `AnActionEvent.updateSession`，
+  菜单构建时先把每个动作/组的 presentation **重置为可见**，然后只对「自定义了 `update()`」的动作调用 update；
+  XML 注册的 `DefaultActionGroup` 没有自定义 update，于是 `templatePresentation.isVisible = false` 完全失效
+  （平台还会记录 `Template presentations must not be used directly`）；1.8.4 的「结构清扫」也因为
+  `getChildren(null)` 被平台判为非法调用并刷 `SEVERE` 日志，实际并没有把组藏掉
+- 修复：新增 `NativeBookmarkVisibilityGroup`（`DefaultActionGroup` 子类）包装原生书签菜单组
+  （`popup@ExpandableBookmarkContextMenu` / `EditBookmarksGroup` / `Bookmarks`），
+  用 `ActionManager.replaceAction` 替换（平台会把所有父组/`<add-to-group>`/`<reference>` 里的实例一并换掉）；
+  包装组在 `update()` 里读设置决定可见性，子项与执行全部委托原生组
+- 行号区例外：`popup@BookmarkContextMenu` 是挂在 `EditorGutterPopupMenu` 上的**内联组**，组内就是接管的
+  「添加收藏 F3」「添加助记收藏 ⇧F3」，整组隐藏会把两个入口一起干掉（首版真机实测踩到），
+  因此改为只包装组内原生残项动作（`AddAnotherBookmark` / `EditBookmark` / `DeleteMnemonicFromBookmark` /
+  `ShowTypeBookmarks`）逐个隐藏，接管的两个一级项保留
+- 隐藏=开：项目视图右键、编辑器标签页右键、编辑菜单里的原生「书签 ▸」组整组消失；
+  行号区接管项「添加收藏 F3」「添加助记收藏 ⇧F3」与插件「收藏 ▸」组不受影响
+- 隐藏=关：原生「书签 ▸」与原生项立即恢复、可用（与「收藏（Favorites） ▸」同屏），可反复来回切（幂等）
+- 移除 `templatePresentation` 隐藏与 `getChildren(null)` 结构清扫，消除平台告警/错误日志
 
 ## 项目结构
 

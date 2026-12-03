@@ -19,3 +19,15 @@ artifacts/*
 !evidence/mnemonic-*/*.txt
 !evidence/mnemonic-*/*.tsv
 !evidence/mnemonic-*/*.log
+
+# 原生书签菜单隐藏修复真机证据（2026-12-03，1.8.8）：截图 + OCR 文本 + steps.tsv + manifest 入库
+!evidence/hide-native-*/
+!evidence/hide-native-*/*/
+!evidence/hide-native-*/*.png
+!evidence/hide-native-*/*.md
+!evidence/hide-native-*/*.txt
+!evidence/hide-native-*/*.tsv
+!evidence/hide-native-*/*/*.png
+!evidence/hide-native-*/*/*.md
+!evidence/hide-native-*/*/*.txt
+!evidence/hide-native-*/*/*.tsv
